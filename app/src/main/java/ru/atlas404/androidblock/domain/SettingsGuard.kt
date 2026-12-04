@@ -13,6 +13,11 @@ object SettingsGuard {
     /** Пакеты, закрытые PIN-ом (Настройки и «Безопасность» Xiaomi/Meizu). */
     val GUARDED_PACKAGES: Set<String> = setOf("com.android.settings", "com.miui.securitycenter", "com.meizu.safe")
 
+    /** FB-6: установщики пакетов — закрыты целиком (установка из файла и удаление приложений). */
+    val INSTALLER_PACKAGES: Set<String> = setOf(
+        "com.android.packageinstaller", "com.google.android.packageinstaller", "com.miui.packageinstaller",
+    )
+
     /** Главный экран Настроек — открыт, иначе до разрешённых разделов не дойти. */
     val ROOT_TITLES: Set<String> = setOf("настройки", "settings")
 
@@ -25,12 +30,25 @@ object SettingsGuard {
         "wi-fi", "wlan", "bluetooth",
     )
 
-    fun normalize(title: String?): String? = TODO()
+    fun normalize(title: String?): String? {
+        if (title == null) return null
+        val t = title.replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2010', '-')
+            .trim().lowercase().replace(Regex("\\s+"), " ")
+        return t.ifEmpty { null }
+    }
 
     fun decide(
         screen: ScreenInfo,
         setupDone: Boolean,
         parentModeActive: Boolean,
         allowedTitles: Set<String> = ALLOWED_TITLES,
-    ): GuardDecision = TODO()
+    ): GuardDecision {
+        val pkg = screen.packageName ?: return GuardDecision.ALLOW
+        if (!setupDone || parentModeActive) return GuardDecision.ALLOW
+        if (pkg in INSTALLER_PACKAGES) return GuardDecision.REQUIRE_PIN
+        if (pkg !in GUARDED_PACKAGES) return GuardDecision.ALLOW
+        if (pkg != "com.android.settings") return GuardDecision.REQUIRE_PIN
+        val title = normalize(screen.title) ?: return GuardDecision.REQUIRE_PIN
+        return if (title in ROOT_TITLES || title in allowedTitles) GuardDecision.ALLOW else GuardDecision.REQUIRE_PIN
+    }
 }

@@ -86,6 +86,7 @@ fun HomeScreen(vm: AppViewModel) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            ParentModeBanner(vm)
             if (!controlOn && !fixing) {
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFFB3261E)).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -195,6 +196,26 @@ private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? {
     }?.also { iconCache.put(pkg, it) }
 }
 
+/** R14: «Ограничения сняты до ЧЧ:ММ» + «Вернуть ограничения». */
+@Composable
+private fun ParentModeBanner(vm: AppViewModel) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1_000); tick++ } }
+    val remaining = remember(tick) { ru.atlas404.androidblock.control.ParentModeRepo.remainingMs(context) }
+    if (remaining <= 0) return
+    val until = remember(tick) {
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + remaining))
+    }
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFFE65100)).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.parent_mode_banner, until), color = Color.White, modifier = Modifier.weight(1f))
+        TextButton(onClick = { vm.stopParentMode(); tick++ }) { Text(stringResource(R.string.parent_mode_stop), color = Color.White) }
+    }
+}
+
 /** FB-2: видно, работает ли контроль прямо сейчас (обновляется раз в секунду). */
 @Composable
 private fun ControlStatus() {
@@ -255,6 +276,9 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit, onJournal: 
             if (done) Text(stringResource(R.string.settings_pin_changed), color = Color(0xFF2E7D32))
             OutlinedButton(onClick = { changing = true; done = false }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_change_pin))
+            }
+            Button(onClick = { vm.startParentMode() }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.parent_mode_start))
             }
             OutlinedButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_permissions))

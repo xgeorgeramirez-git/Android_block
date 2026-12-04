@@ -27,6 +27,11 @@ class SettingsGuardTest {
     @Test fun beforeSetupEverythingOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Дата и время", setup = false))
     @Test fun parentModeEverythingOpen() = assertEquals(GuardDecision.ALLOW, d("com.miui.securitycenter", "Безопасность", parent = true))
 
+    // FB-6: установка из файла и удаление — через установщик, закрыт целиком
+    @Test fun installerNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.miui.packageinstaller", "Установить"))
+    @Test fun googleInstallerNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.google.android.packageinstaller", null))
+    @Test fun installerOpenInParentMode() = assertEquals(GuardDecision.ALLOW, d("com.android.packageinstaller", "Установить", parent = true))
+
     @Test fun normalizeHandlesNbspAndHyphens() {
         // в Настройках встречаются неразрывный пробел и неразрывный дефис (Wi‑Fi)
         assertEquals("wi-fi", SettingsGuard.normalize("Wi‑Fi"))

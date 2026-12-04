@@ -8,6 +8,13 @@
     <string name="block_title">Приложение «%1$s» запрещено родителем</string>
     <string name="block_hint">Остальные приложения работают как обычно.</string>
     <string name="block_to_home">На рабочий стол</string>
+    <string name="guard_title">Нужен PIN родителя</string>
+    <string name="guard_hint">Эти настройки меняет только родитель. Обои, звук, экран, уведомления, Wi-Fi и Bluetooth — открыты.</string>
+    <string name="guard_enter_pin">Ввести PIN</string>
+    <string name="parent_mode_start">Снять все ограничения на 30 минут</string>
+    <string name="parent_mode_banner">Ограничения сняты до %1$s</string>
+    <string name="parent_mode_stop">Вернуть</string>
+    <string name="notif_parent_mode">Android_block: ограничения сняты до %1$s</string>
 
     <!-- Уведомления -->
     <string name="channel_status">Контроль включён</string>

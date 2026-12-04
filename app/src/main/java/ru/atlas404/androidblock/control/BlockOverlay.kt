@@ -16,16 +16,32 @@ import ru.atlas404.androidblock.R
  * Экран блокировки (FR-4): окно поверх всего от имени спецвозможности.
  * Одно окно на раз: повторный показ только меняет текст.
  */
-class BlockOverlay(private val service: AccessibilityService, private val onButton: () -> Unit) {
+class BlockOverlay(
+    private val service: AccessibilityService,
+    private val onButton: () -> Unit,
+    /** «Ввести PIN» на окне защищённых Настроек (R13). */
+    private val onEnterPin: () -> Unit = {},
+) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: View? = null
     private var title: TextView? = null
+    private var hintView: TextView? = null
+    private var pinButton: Button? = null
 
     val isShown get() = root != null
 
-    fun show(appLabel: String) {
-        val text = service.getString(R.string.block_title, appLabel)
-        title?.let { it.text = text; return }
+    fun show(appLabel: String) = showText(service.getString(R.string.block_title, appLabel), service.getString(R.string.block_hint), pin = false)
+
+    /** R13: окно на Настройках / «Безопасности» / установщике. */
+    fun showGuard() = showText(service.getString(R.string.guard_title), service.getString(R.string.guard_hint), pin = true)
+
+    private fun showText(text: String, hintText: String, pin: Boolean) {
+        title?.let {
+            it.text = text
+            hintView?.text = hintText
+            pinButton?.visibility = if (pin) View.VISIBLE else View.GONE
+            return
+        }
         val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), service.resources.displayMetrics).toInt() }
         val heading = TextView(service).apply {
             this.text = text
@@ -34,7 +50,7 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
             gravity = Gravity.CENTER
         }
         val hint = TextView(service).apply {
-            this.text = service.getString(R.string.block_hint)
+            this.text = hintText
             setTextColor(Color.parseColor("#46464F"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             gravity = Gravity.CENTER
@@ -48,6 +64,14 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             }
         }
+        val pinBtn = Button(service).apply {
+            this.text = service.getString(R.string.guard_enter_pin)
+            visibility = if (pin) View.VISIBLE else View.GONE
+            setOnClickListener {
+                hide()
+                onEnterPin()
+            }
+        }
         val layout = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -55,6 +79,7 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
             setPadding(dp(32), dp(32), dp(32), dp(32))
             addView(heading)
             addView(hint)
+            addView(pinBtn)
             addView(button)
         }
         val params = WindowManager.LayoutParams(
@@ -67,6 +92,8 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
         runCatching { wm.addView(layout, params) }.onSuccess {
             root = layout
             title = heading
+            hintView = hint
+            pinButton = pinBtn
             visible = true
         }
     }
@@ -77,6 +104,8 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
         runCatching { wm.removeView(view) }
         root = null
         title = null
+        hintView = null
+        pinButton = null
         visible = false
     }
 

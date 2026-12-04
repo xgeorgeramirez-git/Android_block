@@ -36,17 +36,32 @@ class BlockAccessibilityService : AccessibilityService() {
     private var snapshot = SystemPackages.Snapshot(emptySet(), emptySet(), emptySet())
     private var snapshotAt = 0L
 
+    @Volatile private var setupDone = false
+
     /** После кнопки «На рабочий стол» — короткая пауза, пока окна закрываются. */
     private var quietUntil = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         Graph.init(this)
-        overlay = BlockOverlay(this) {
-            quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
-            // ребёнок мог успеть открыть запрещённое в паузе — перепроверить после неё
-            scope.launch { delay(QUIET_MS + 100); checkAllWindows() }
-        }
+        overlay = BlockOverlay(
+            this,
+            onButton = {
+                quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
+                // ребёнок мог успеть открыть запрещённое в паузе — перепроверить после неё
+                scope.launch { delay(QUIET_MS + 100); checkAllWindows() }
+            },
+            onEnterPin = {
+                quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
+                startActivity(
+                    Intent(this, ru.atlas404.androidblock.MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        .putExtra(ru.atlas404.androidblock.MainActivity.EXTRA_PARENT_UNLOCK, true),
+                )
+            },
+        )
+        setupDone = runCatching { kotlinx.coroutines.runBlocking { Graph.security.isSetUp() } }.getOrDefault(false)
+        scope.launch { Graph.security.observeSetUp().collect { setupDone = it } }
         refreshSnapshot(force = true)
         scope.launch {
             Graph.rules.observeBlocked().collect {
@@ -78,6 +93,11 @@ class BlockAccessibilityService : AccessibilityService() {
                 val pkg = activeAppPackage() ?: continue
                 lastPollAt = System.currentTimeMillis()
                 if (pkg == packageName) continue
+                if (ParentModeRepo.isActive(this@BlockAccessibilityService)) {
+                    if (overlay.isShown) overlay.hide()
+                    continue
+                }
+                if (!overlay.isShown && checkGuard(pkg, null)) continue
                 if (BlockDecision.decide(pkg, blocked, snapshot().protected) is Decision.Block && !overlay.isShown) {
                     ru.atlas404.androidblock.DebugLog.i("опрос нашёл запрещённое: $pkg")
                     block(pkg)
@@ -102,13 +122,20 @@ class BlockAccessibilityService : AccessibilityService() {
             )
         }
         when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onForeground(event.packageName?.toString())
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+                onForeground(event.packageName?.toString(), event.text?.firstOrNull()?.toString())
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkAllWindows(fromWindowsChanged = true)
         }
     }
 
-    private fun onForeground(pkg: String?) {
+    private fun onForeground(pkg: String?, eventTitle: String? = null) {
         if (pkg == null || pkg == packageName) return
+        // R14: ограничения сняты — ничего не закрываем
+        if (ParentModeRepo.isActive(this)) {
+            if (overlay.isShown) overlay.hide()
+            return
+        }
+        if (checkGuard(pkg, eventTitle)) return
         val snap = snapshot()
         // Звонок или SMS вышли вперёд — окно блокировки не должно их закрывать (AB-11)
         // Только если у звонилки/SMS действительно активное окно на экране: системные службы связи
@@ -123,9 +150,56 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     /** Плавающие окна, разделённый экран, «картинка в картинке»: проверяем все окна приложений. */
+    /**
+     * R13: Настройки / «Безопасность» / установщик — по PIN, кроме разрешённых разделов.
+     * true — экран закрыт окном «Нужен PIN родителя».
+     */
+    private fun checkGuard(pkg: String, eventTitle: String?): Boolean {
+        val title = activeWindowTitle() ?: eventTitle
+        val d = ru.atlas404.androidblock.domain.SettingsGuard.decide(
+            ru.atlas404.androidblock.domain.ScreenInfo(pkg, title),
+            setupDone = setupDone,
+            parentModeActive = false,
+        )
+        if (d == ru.atlas404.androidblock.domain.GuardDecision.ALLOW) return false
+        ru.atlas404.androidblock.DebugLog.i("Настройки по PIN: $pkg «$title»")
+        if (!overlay.isShown) {
+            scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}»") }
+        }
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        overlay.showGuard()
+        return true
+    }
+
+    /** Заголовок активного окна; если его нет — верхняя надпись окна. */
+    private fun activeWindowTitle(): String? {
+        val w = runCatching { windows }.getOrNull()
+            ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) } ?: return null
+        w.title?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        val root = runCatching { w.root }.getOrNull() ?: return null
+        return topText(root)
+    }
+
+    /** Первая надпись в верхней четверти экрана (заголовок раздела Настроек). */
+    private fun topText(root: AccessibilityNodeInfo): String? {
+        val limit = resources.displayMetrics.heightPixels / 4
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 200) {
+            val n = queue.removeFirst()
+            seen++
+            val r = android.graphics.Rect().also(n::getBoundsInScreen)
+            val t = n.text?.toString()
+            if (!t.isNullOrBlank() && !n.isEditable && r.top < limit && r.height() > 0) return t
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
+        }
+        return null
+    }
+
     private fun checkAllWindows(fromWindowsChanged: Boolean = false) {
         // После кнопки окна закрываются — их события в паузе не считаются новым запуском
         if (fromWindowsChanged && SystemClock.elapsedRealtime() < quietUntil) return
+        if (ParentModeRepo.isActive(this)) return
         val list = runCatching { windows }.getOrNull() ?: return
         val snap = snapshot()
         for (w in list) {
@@ -162,6 +236,7 @@ class BlockAccessibilityService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
+        killInBackground(pkg)
         if (newLaunch) stuckCheck?.cancel()
         // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
         if (stuckCheck?.isActive != true) {
@@ -187,6 +262,26 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun windowsSummary(): String = runCatching {
         windows.joinToString { w -> "${w.type}:${runCatching { w.root?.packageName }.getOrNull()}:pip=${w.isInPictureInPictureMode}" }
     }.getOrDefault("?")
+
+    /**
+     * FB-7: запрещённое не должно работать в фоне. Через ~0,8 с после «Домой» просим систему завершить
+     * его фоновые процессы. На Android 14+ система может просьбу проигнорировать — результат в журнал.
+     */
+    private fun killInBackground(pkg: String) {
+        scope.launch {
+            delay(800)
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val before = runningPids(am, pkg)
+            runCatching { am.killBackgroundProcesses(pkg) }
+            delay(500)
+            val after = runningPids(am, pkg)
+            ru.atlas404.androidblock.Diagnostics.log(EventType.KILL, "$pkg: процессов до $before, после $after")
+        }
+    }
+
+    /** -1 — система не сообщает (на новых Android чужие процессы не видны). */
+    private fun runningPids(am: android.app.ActivityManager, pkg: String): Int =
+        runCatching { am.runningAppProcesses?.count { p -> p.pkgList?.contains(pkg) == true } ?: -1 }.getOrDefault(-1)
 
     private fun hasActiveAppWindow(pkg: String): Boolean {
         val list = runCatching { windows }.getOrNull() ?: return false

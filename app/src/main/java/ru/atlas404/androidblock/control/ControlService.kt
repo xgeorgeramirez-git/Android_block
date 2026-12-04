@@ -55,7 +55,16 @@ object Notifications {
     fun status(context: Context): Notification =
         NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle(context.getString(R.string.notif_status_title))
+            .setContentTitle(
+                if (ParentModeRepo.isActive(context)) {
+                    context.getString(
+                        R.string.notif_parent_mode,
+                        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ParentModeRepo.untilWallMs(context))),
+                    )
+                } else {
+                    context.getString(R.string.notif_status_title)
+                },
+            )
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

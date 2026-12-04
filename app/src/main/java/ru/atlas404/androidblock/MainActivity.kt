@@ -25,8 +25,20 @@ import ru.atlas404.androidblock.ui.WizardScreen
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleParentUnlock(intent)
+    }
+
+    /** С окна «Нужен PIN родителя»: после верного PIN снимаем ограничения на 30 минут (R13/R14). */
+    private fun handleParentUnlock(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_PARENT_UNLOCK, false) == true) vm.requestParentUnlock()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleParentUnlock(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -48,6 +60,10 @@ class MainActivity : ComponentActivity() {
         vm.onForeground()
         // Программа на экране — запуск постоянной службы разрешён
         if (A11y.isEnabled(this)) ControlService.start(this)
+    }
+
+    companion object {
+        const val EXTRA_PARENT_UNLOCK = "parent_unlock"
     }
 
     override fun onStop() {

@@ -58,6 +58,9 @@ object EventType {
     const val SERVICE_UNBIND = "SERVICE_UNBIND"
     const val FGS = "FGS"
     const val SCREEN_DUMP = "SCREEN_DUMP"
+    const val PARENT_MODE = "PARENT_MODE"
+    const val SETTINGS_GUARD = "SETTINGS_GUARD"
+    const val KILL = "KILL"
 }
 
 @Dao

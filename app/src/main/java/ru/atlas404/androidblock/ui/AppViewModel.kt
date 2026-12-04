@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.atlas404.androidblock.Graph
 import ru.atlas404.androidblock.control.LaunchableApp
+import ru.atlas404.androidblock.control.ParentModeRepo
 import ru.atlas404.androidblock.control.SystemPackages
 import ru.atlas404.androidblock.data.AppStatus
 import ru.atlas404.androidblock.data.EventType
@@ -82,7 +83,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun expectReturnFromSettings() {
         keepSessionUntil = SystemClock.elapsedRealtime() + 5 * 60_000
+        // R14: мама ушла в системные настройки из программы — Настройки не должны закрываться
+        ParentModeRepo.start(getApplication(), "переход в настройки из Android_block")
     }
+
+    /** Пришли с окна «Нужен PIN»: после верного PIN — режим «Ограничения сняты». */
+    @Volatile private var parentUnlockPending = false
+
+    fun requestParentUnlock() {
+        parentUnlockPending = true
+        if (_screen.value == Screen.Home) {
+            _screen.value = Screen.Pin
+        }
+    }
+
+    fun startParentMode() = ParentModeRepo.start(getApplication(), "кнопка в Настройках Android_block")
+    fun stopParentMode() = ParentModeRepo.stop(getApplication())
 
     /** Программа ушла в фон: снова нужен PIN (кроме возврата из системных настроек). */
     fun onBackground() {
@@ -146,7 +162,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun enterPin(pin: String): PinResult {
         val r = security.checkPin(pin)
-        if (r == PinResult.Ok) _screen.value = Screen.Home
+        if (r == PinResult.Ok) {
+            if (parentUnlockPending) {
+                parentUnlockPending = false
+                ParentModeRepo.start(getApplication(), "PIN с окна «Нужен PIN родителя»")
+            }
+            _screen.value = Screen.Home
+        }
         return r
     }
 
