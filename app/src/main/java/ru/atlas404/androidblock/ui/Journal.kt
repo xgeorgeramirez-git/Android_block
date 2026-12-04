@@ -59,7 +59,7 @@ fun JournalScreen(onBack: () -> Unit) {
                 val header = "Android_block ${BuildConfigInfo.versionName(context)}; ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE}\n\n"
                 val text = header + entries.reversed().joinToString("\n") { "${fmt.format(Date(it.ts))} ${it.type} ${it.details}" }
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Журнал Android_block")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Журнал «Родительского контроля»")
                     .putExtra(Intent.EXTRA_TEXT, text)
                 context.startActivity(Intent.createChooser(send, context.getString(R.string.journal_share)))
             }) { Text(stringResource(R.string.journal_share)) }

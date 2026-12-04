@@ -59,6 +59,18 @@ class S2BlockTest {
         assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
         Device.click("На рабочий стол")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        // FB-7: программа сама нажимает «Остановить» в сведениях о приложении
+        var result: String? = null
+        Device.waitUntil(12_000) {
+            result = kotlinx.coroutines.runBlocking {
+                Graph.events.recent(30).firstOrNull { it.type == "FORCE_STOP" && it.details.startsWith(contacts) }?.details
+            }
+            result != null
+        }
+        val recents = Device.shell("dumpsys activity recents").lines().count { contacts in it && "Recent #" in it }
+        Device.metric("FB-7: $result; карточек в недавних: $recents")
+        assertTrue("нет записи об остановке: ${Device.describeScreen()}", result != null)
+        assertTrue("остановка не удалась: $result", result!!.contains("остановлено"))
     }
 
     /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */

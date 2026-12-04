@@ -163,6 +163,7 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun checkGuard(pkg: String, eventTitle: String?, settle: Boolean = true): Boolean {
         val sg = ru.atlas404.androidblock.domain.SettingsGuard
         if (pkg !in sg.GUARDED_PACKAGES && pkg !in sg.INSTALLER_PACKAGES) return false
+        if (stopping()) return false
         if (!setupDone) return false
         if (!settle) return evaluateGuard(pkg, eventTitle)
         guardJob?.cancel()
@@ -174,6 +175,7 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun evaluateGuard(pkg: String, eventTitle: String?): Boolean {
+        if (stopping()) return false
         // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
         // (S8 поймал «Home» вместо «Звук» — AB-20)
         val (winTitle, texts) = windowTextsFor(pkg)
@@ -263,6 +265,7 @@ class BlockAccessibilityService : AccessibilityService() {
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
         killInBackground(pkg)
+        forceStopViaSettings(pkg)
         if (newLaunch) stuckCheck?.cancel()
         // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
         if (stuckCheck?.isActive != true) {
@@ -304,6 +307,105 @@ class BlockAccessibilityService : AccessibilityService() {
             ru.atlas404.androidblock.Diagnostics.log(EventType.KILL, "$pkg: процессов до $before, после $after")
         }
     }
+
+    // ---------- FB-7: «Остановить» в сведениях о приложении ----------
+
+    @Volatile private var stopTarget: String? = null
+    private var stopStage = 0
+    private var stopClickedBounds: android.graphics.Rect? = null
+    private val lastStopAt = HashMap<String, Long>()
+
+    /** Пока идёт автоматическая остановка — экран сведений о приложении не закрываем окном «Нужен PIN». */
+    private fun stopping() = stopTarget != null
+
+    private fun forceStopViaSettings(pkg: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (stopTarget != null) return
+        if (lastStopAt[pkg]?.let { now - it < STOP_REPEAT_MS } == true) return
+        lastStopAt[pkg] = now
+        stopTarget = pkg
+        stopStage = 1
+        stopClickedBounds = null
+        scope.launch {
+            delay(600) // «Домой» и окно блокировки уже на экране
+            val ok = runCatching {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS),
+                )
+            }.isSuccess
+            if (!ok) return@launch finishStop(pkg, "сведения о приложении не открылись")
+            val deadline = SystemClock.elapsedRealtime() + STOP_TIMEOUT_MS
+            while (stopTarget == pkg && SystemClock.elapsedRealtime() < deadline) {
+                delay(250)
+                stepStop(pkg)
+            }
+            if (stopTarget == pkg) finishStop(pkg, "не нашёл кнопку (этап $stopStage) — ${settingsWindowsSummary()}")
+        }
+    }
+
+    private fun settingsRoots(): List<AccessibilityNodeInfo> =
+        runCatching { windows }.getOrNull().orEmpty().mapNotNull { w -> runCatching { w.root }.getOrNull() }
+            .filter { it.packageName?.toString() in ru.atlas404.androidblock.domain.ForceStopTexts.SETTINGS_PACKAGES }
+
+    private fun stepStop(pkg: String) {
+        val roots = settingsRoots()
+        if (roots.isEmpty()) return
+        val texts = ru.atlas404.androidblock.domain.ForceStopTexts
+        if (stopStage == 1) {
+            val btn = roots.firstNotNullOfOrNull { findNode(it) { n -> texts.isStop(n.text) || texts.isStop(n.contentDescription) } } ?: return
+            val target = clickableOf(btn)
+            if (target == null || !target.isEnabled) return finishStop(pkg, "уже остановлено")
+            stopClickedBounds = android.graphics.Rect().also(target::getBoundsInScreen)
+            target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            stopStage = 2
+        } else {
+            // Подтверждение: сначала стандартная кнопка диалога, затем по тексту (но не ту же кнопку, что нажали)
+            val btn = roots.firstNotNullOfOrNull { r -> r.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull() }
+                ?: roots.firstNotNullOfOrNull { r ->
+                    findNode(r) { n ->
+                        texts.isConfirm(n.text) && android.graphics.Rect().also(n::getBoundsInScreen) != stopClickedBounds
+                    }
+                } ?: return
+            clickableOf(btn)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            scope.launch {
+                delay(300)
+                finishStop(pkg, "остановлено")
+            }
+            stopStage = 3
+        }
+    }
+
+    private fun finishStop(pkg: String, result: String) {
+        if (stopTarget != pkg) return
+        stopTarget = null
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        ru.atlas404.androidblock.Diagnostics.log(EventType.FORCE_STOP, "$pkg: $result")
+    }
+
+    private fun findNode(root: AccessibilityNodeInfo, pred: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 400) {
+            val n = queue.removeFirst()
+            seen++
+            if (pred(n)) return n
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
+        }
+        return null
+    }
+
+    private fun clickableOf(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var n: AccessibilityNodeInfo? = node
+        repeat(4) {
+            if (n?.isClickable == true) return n
+            n = n?.parent
+        }
+        return n
+    }
+
+    private fun settingsWindowsSummary(): String =
+        settingsRoots().joinToString { r -> "${r.packageName}: " + (findNode(r) { it.isClickable && !it.text.isNullOrBlank() }?.text ?: "—") }
 
     /** -1 — система не сообщает (на новых Android чужие процессы не видны). */
     private fun runningPids(am: android.app.ActivityManager, pkg: String): Int =
@@ -363,6 +465,8 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val QUIET_MS = 2_500L
         private const val POLL_MS = 1_500L
         private const val GUARD_SETTLE_MS = 700L
+        private const val STOP_TIMEOUT_MS = 6_000L
+        private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
 
         /** Для S-сценариев: служба подключена в этом процессе. */

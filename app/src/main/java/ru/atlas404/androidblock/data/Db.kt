@@ -62,6 +62,7 @@ object EventType {
     const val SETTINGS_GUARD = "SETTINGS_GUARD"
     const val KILL = "KILL"
     const val ADMIN = "ADMIN"
+    const val FORCE_STOP = "FORCE_STOP"
 }
 
 @Dao

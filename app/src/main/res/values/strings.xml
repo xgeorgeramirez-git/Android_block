@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Android_block</string>
-    <string name="a11y_label">Android_block — контроль приложений</string>
+    <string name="app_name">Родительский контроль</string>
+    <string name="a11y_label">Родительский контроль</string>
     <string name="a11y_description">Нужно, чтобы закрывать приложения, запрещённые родителем. Программа не читает и никуда не отправляет то, что на экране.</string>
 
     <!-- Экран блокировки -->
@@ -14,17 +14,17 @@
     <string name="parent_mode_start">Снять все ограничения на 30 минут</string>
     <string name="parent_mode_banner">Ограничения сняты до %1$s</string>
     <string name="parent_mode_stop">Вернуть</string>
-    <string name="notif_parent_mode">Android_block: ограничения сняты до %1$s</string>
+    <string name="notif_parent_mode">Ограничения сняты до %1$s</string>
 
     <!-- Уведомления -->
     <string name="channel_status">Контроль включён</string>
     <string name="channel_alert">Контроль выключен</string>
-    <string name="notif_status_title">Android_block: контроль включён</string>
-    <string name="notif_off_title">Контроль выключен: откройте Android_block</string>
+    <string name="notif_status_title">Контроль включён</string>
+    <string name="notif_off_title">Контроль выключен — откройте программу</string>
 
     <!-- Мастер -->
     <string name="wizard_welcome_title">Добро пожаловать</string>
-    <string name="wizard_welcome_body">Android_block запрещает выбранные приложения на этом телефоне. Остальным телефоном ребёнок пользуется как обычно.\n\nНастройка займёт пару минут: придумаете PIN, запишете код восстановления и включите несколько разрешений.</string>
+    <string name="wizard_welcome_body">Программа запрещает выбранные приложения на этом телефоне. Остальным телефоном ребёнок пользуется как обычно.\n\nНастройка займёт пару минут: придумаете PIN, запишете код восстановления и включите несколько разрешений.</string>
     <string name="wizard_start">Начать</string>
     <string name="wizard_pin_title">Придумайте PIN</string>
     <string name="wizard_pin_body">PIN из 4–8 цифр. Его знает только родитель: без PIN нельзя менять настройки.</string>
@@ -44,12 +44,12 @@
     <string name="wizard_done_need_a11y">Чтобы закончить, включите «Контроль приложений»</string>
 
     <string name="perm_a11y_title">Контроль приложений</string>
-    <string name="perm_a11y_body">Настройки → Спецвозможности → Android_block → включить.\n\nЕсли переключатель серый или система не даёт включить: нажмите «Сведения о приложении» → ⋮ (вверху справа) → «Разрешить ограниченные настройки», затем снова включите.</string>
+    <string name="perm_a11y_body">Настройки → Спецвозможности → «Родительский контроль» → включить.\n\nЕсли переключатель серый или система не даёт включить: нажмите «Сведения о приложении» → ⋮ (вверху справа) → «Разрешить ограниченные настройки», затем снова включите.</string>
     <string name="perm_a11y_details">Сведения о приложении</string>
     <string name="perm_admin_title">Защита от удаления</string>
-    <string name="perm_admin_body">Нажмите «Разрешить» и затем «Активировать». После этого Android_block нельзя удалить, не сняв защиту в Настройках, а они закрыты PIN-ом.</string>
+    <string name="perm_admin_body">Нажмите «Разрешить» и затем «Активировать». После этого программу нельзя удалить, не сняв защиту в Настройках, а они закрыты PIN-ом.</string>
     <string name="admin_explanation">Нужно, чтобы ребёнок не мог удалить программу родительского контроля.</string>
-    <string name="admin_disable_warning">Если снять защиту, ребёнок сможет удалить Android_block. Об этом будет запись в журнале.</string>
+    <string name="admin_disable_warning">Если снять защиту, ребёнок сможет удалить программу. Об этом будет запись в журнале.</string>
     <string name="status_admin_ok">✓ Защита от удаления включена</string>
     <string name="status_admin_off">✗ Защита от удаления выключена — программу можно удалить</string>
     <string name="perm_notif_title">Уведомления</string>
@@ -57,10 +57,10 @@
     <string name="perm_battery_title">Батарея без ограничений</string>
     <string name="perm_battery_body">Чтобы телефон не выключал контроль для экономии заряда.</string>
     <string name="perm_autostart_title">Автозапуск</string>
-    <string name="perm_autostart_body_xiaomi">Включите автозапуск для Android_block. На Xiaomi: Безопасность → Разрешения → Автозапуск.</string>
+    <string name="perm_autostart_body_xiaomi">Включите автозапуск для «Родительского контроля». На Xiaomi: Безопасность → Разрешения → Автозапуск.</string>
     <string name="perm_autostart_body_other">В сведениях о приложении разрешите автозапуск и работу в фоне, если такие пункты есть.</string>
     <string name="perm_pin_recents_title">Закрепить в недавних</string>
-    <string name="perm_pin_recents_body">Откройте список недавних приложений, зажмите карточку Android_block и нажмите на замок. Тогда очистка памяти не закроет программу.</string>
+    <string name="perm_pin_recents_body">Откройте список недавних приложений, зажмите карточку «Родительский контроль» и нажмите на замок. Тогда очистка памяти не закроет программу.</string>
     <string name="perm_open">Открыть настройки</string>
     <string name="perm_allow">Разрешить</string>
     <string name="perm_i_did">Я сделала</string>
@@ -71,7 +71,7 @@
     <string name="journal_title">Журнал (для проверки)</string>
     <string name="journal_share">Поделиться журналом</string>
     <string name="journal_record">Записывать экран недавних 15 минут</string>
-    <string name="journal_recording_on">Запись идёт — откройте недавние, зажмите карточку Android_block</string>
+    <string name="journal_recording_on">Запись идёт — откройте недавние, зажмите карточку «Родительский контроль»</string>
     <string name="journal_hint">Журнал хранится только на этом телефоне. «Поделиться» отправляет его текстом туда, куда вы выберете.</string>
     <string name="status_a11y_off">✗ «Контроль приложений» выключен в настройках телефона</string>
     <string name="status_a11y_not_running">✗ Включён в настройках, но не запущен телефоном. Выключите и снова включите «Контроль приложений»</string>
