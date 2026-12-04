@@ -31,7 +31,7 @@ class BlockDecisionTest {
         listOf(
             "ru.atlas404.androidblock", "com.google.android.dialer", "com.google.android.apps.messaging",
             "com.miui.home", "com.mi.android.globallauncher", "com.google.android.inputmethod.latin",
-            "com.android.systemui", "com.android.settings", "com.android.phone",
+            "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.incallui",
         ).forEach { assertTrue(it, it in set) }
     }
 

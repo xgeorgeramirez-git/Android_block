@@ -115,7 +115,8 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val savedText = stringResource(R.string.apps_saved)
-    LaunchedEffect(Unit) { vm.loadApps() }
+    // Список перечитывается при каждом возврате: ребёнок мог поставить новое приложение (ревью M1, N2)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.loadApps(force = true) }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(

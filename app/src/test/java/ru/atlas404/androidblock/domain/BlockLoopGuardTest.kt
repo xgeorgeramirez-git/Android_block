@@ -5,36 +5,40 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Ловит: бесконечный показ окна блокировки (телефон «заклинило»), вечную паузу, паузу на обычной частоте. */
+/**
+ * Ловит: бесконечный показ окна над неуходящим окном (телефон «заклинило»), вечную паузу,
+ * и паузу, которую можно включить частыми обычными запусками (обход ребёнком).
+ */
 class BlockLoopGuardTest {
-    @Test fun sixShowsAllowedSeventhPaused() {
+    @Test fun neverPausedWithoutStuck() {
         val g = BlockLoopGuard()
-        repeat(6) { assertTrue(g.allow(1_000L + it)) }
-        assertFalse(g.allow(1_010))
-        assertTrue(g.isPaused(1_010))
+        // 100 обычных запусков подряд не трогают предохранитель вообще
+        for (i in 0 until 100) assertFalse(g.isPaused(i * 100L))
+    }
+
+    @Test fun threeStuckWithinWindowPause() {
+        val g = BlockLoopGuard()
+        assertFalse(g.recordStuck(1_000))
+        assertFalse(g.recordStuck(2_000))
+        assertTrue(g.recordStuck(3_000))
+        assertTrue(g.isPaused(3_000))
     }
 
     @Test fun pauseEndsAfterOneMinute() {
         val g = BlockLoopGuard()
-        repeat(7) { g.allow(1_000L + it) }
-        assertFalse(g.allow(1_006 + 59_999))
-        assertTrue(g.allow(1_006 + 60_000))
+        listOf(1_000L, 2_000L, 3_000L).forEach { g.recordStuck(it) }
+        assertTrue(g.isPaused(3_000 + 59_999))
+        assertFalse(g.isPaused(3_000 + 60_000))
     }
 
-    @Test fun normalRateNeverPauses() {
+    @Test fun stuckSpreadOutDoesNotPause() {
         val g = BlockLoopGuard()
-        // ребёнок открывает запрещённое раз в 5 с целую минуту — каждый раз блокируем
-        for (i in 0 until 12) assertTrue("показ $i", g.allow(i * 5_000L))
+        // раз в 15 с: в 20-секундном окне не больше двух
+        listOf(0L, 15_000L, 30_000L, 45_000L).forEach { assertFalse(g.recordStuck(it)) }
     }
 
-    @Test fun oldShowsLeaveTheWindow() {
-        val g = BlockLoopGuard()
-        repeat(6) { g.allow(it.toLong()) }
-        assertTrue(g.allow(20_000L))
-    }
-
-    @Test fun counts() {
-        val g = BlockLoopGuard(maxShows = 2, windowMs = 100, pauseMs = 10)
-        assertEquals(listOf(true, true, false, false, true), listOf(0L, 1L, 2L, 11L, 12L).map { g.allow(it) })
+    @Test fun counterResetsAfterPause() {
+        val g = BlockLoopGuard(maxStuck = 2, windowMs = 100, pauseMs = 10)
+        assertEquals(listOf(false, true, false, true), listOf(0L, 1L, 20L, 21L).map { g.recordStuck(it) })
     }
 }

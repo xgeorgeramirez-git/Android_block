@@ -19,7 +19,13 @@ data class LaunchableApp(val packageName: String, val label: String)
 object SystemPackages {
 
     /** Защищённый набор + отдельно рабочие столы и клавиатуры (окно блокировки ведёт себя с ними по-разному). */
-    data class Snapshot(val protected: Set<String>, val launchers: Set<String>, val imes: Set<String>)
+    data class Snapshot(
+        val protected: Set<String>,
+        val launchers: Set<String>,
+        val imes: Set<String>,
+        /** Звонки и SMS: когда они выходят вперёд, окно блокировки убирается само (AB-11). */
+        val comms: Set<String> = emptySet(),
+    )
 
     /**
      * R8: защищённый набор этого телефона. Рабочие столы и звонилки — только системные и выбранные
@@ -39,10 +45,16 @@ object SystemPackages {
         val imes = runCatching {
             context.getSystemService(InputMethodManager::class.java)?.inputMethodList?.map { it.packageName }
         }.getOrNull().orEmpty()
+        // Экран звонка на HyperOS/Flyme — отдельный пакет (com.android.incallui), не звонилка
+        val inCall = pm.queryIntentServices(Intent("android.telecom.InCallService"), PackageManager.MATCH_ALL)
+            .filter { (it.serviceInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 }
+            .map { it.serviceInfo.packageName }
+        val comms = (listOfNotNull(dialer, sms) + systemDialers + inCall + COMMS_ALWAYS).toSet()
         Snapshot(
-            ProtectedApps.compute(context.packageName, dialer, sms, launchers + systemDialers, imes),
+            ProtectedApps.compute(context.packageName, dialer, sms, launchers + systemDialers + inCall, imes),
             launchers.toSet(),
             imes.toSet(),
+            comms,
         )
     }.getOrElse { fallback(context) }
 
@@ -52,8 +64,10 @@ object SystemPackages {
             context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         }.getOrNull()
         val launchers = setOfNotNull(home)
-        return Snapshot(ProtectedApps.ALWAYS + context.packageName + launchers, launchers, emptySet())
+        return Snapshot(ProtectedApps.ALWAYS + context.packageName + launchers, launchers, emptySet(), COMMS_ALWAYS)
     }
+
+    private val COMMS_ALWAYS = setOf("com.android.phone", "com.android.server.telecom", "com.android.incallui", "com.android.emergency")
 
     fun protectedSet(context: Context): Set<String> = snapshot(context).protected
 

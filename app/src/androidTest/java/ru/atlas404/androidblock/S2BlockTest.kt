@@ -61,6 +61,22 @@ class S2BlockTest {
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
     }
 
+    /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */
+    @Test
+    fun rapidRelaunchesAreAllBlocked() {
+        TestState.block(contacts)
+        Thread.sleep(500)
+        val launch = Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        repeat(8) { i ->
+            Device.context.startActivity(launch)
+            assertTrue("запуск ${i + 1}: окно не появилось: ${Device.describeScreen()}", Device.waitUntil(5_000) { BlockOverlay.visible })
+            Device.click("На рабочий стол")
+            assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        }
+        Thread.sleep(500)
+        assertNotEquals("после серии запусков приложение открыто", contacts, Device.ui.currentPackageName)
+    }
+
     /** T4a: в защищённом наборе есть рабочий стол, клавиатура и звонилка (видимость пакетов Android 11+). */
     @Test
     fun protectedSetHasEssentials() {

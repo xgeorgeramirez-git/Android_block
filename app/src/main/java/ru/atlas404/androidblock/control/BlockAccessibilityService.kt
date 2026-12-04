@@ -8,6 +8,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -41,7 +43,7 @@ class BlockAccessibilityService : AccessibilityService() {
         overlay = BlockOverlay(this) {
             quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
             // ребёнок мог успеть открыть запрещённое в паузе — перепроверить после неё
-            scope.launch { kotlinx.coroutines.delay(QUIET_MS + 100); checkAllWindows() }
+            scope.launch { delay(QUIET_MS + 100); checkAllWindows() }
         }
         refreshSnapshot(force = true)
         scope.launch {
@@ -62,23 +64,26 @@ class BlockAccessibilityService : AccessibilityService() {
         event ?: return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onForeground(event.packageName?.toString())
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkAllWindows()
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkAllWindows(fromWindowsChanged = true)
         }
     }
 
     private fun onForeground(pkg: String?) {
         if (pkg == null || pkg == packageName) return
         val snap = snapshot()
-        // Звонок или другое защищённое приложение вышло вперёд — окно блокировки не должно его закрывать
-        if (overlay.isShown && pkg in snap.protected && pkg !in snap.launchers && pkg !in snap.imes && pkg != SYSTEM_UI) {
+        // Звонок или SMS вышли вперёд — окно блокировки не должно их закрывать (AB-11)
+        if (overlay.isShown && pkg in snap.comms) {
             overlay.hide()
             return
         }
+        // Новый запуск блокируется всегда, даже в паузе после кнопки (ревью M1, N1)
         if (BlockDecision.decide(pkg, blocked, snap.protected) is Decision.Block) block(pkg)
     }
 
     /** Плавающие окна, разделённый экран, «картинка в картинке»: проверяем все окна приложений. */
-    private fun checkAllWindows() {
+    private fun checkAllWindows(fromWindowsChanged: Boolean = false) {
+        // После кнопки окна закрываются — их события в паузе не считаются новым запуском
+        if (fromWindowsChanged && SystemClock.elapsedRealtime() < quietUntil) return
         val list = runCatching { windows }.getOrNull() ?: return
         val snap = snapshot()
         for (w in list) {
@@ -98,19 +103,31 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var stuckCheck: Job? = null
+
     private fun block(pkg: String) {
         val now = SystemClock.elapsedRealtime()
-        if (now < quietUntil) return
-        if (!loopGuard.allow(now)) {
-            if (overlay.isShown) {
-                overlay.hide()
-                scope.launch { Graph.events.add(EventType.BLOCK_LOOP, SystemPackages.label(this@BlockAccessibilityService, pkg)) }
-            }
-            return
-        }
+        if (loopGuard.isPaused(now)) return
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
+        // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
+        if (stuckCheck?.isActive != true) {
+            stuckCheck = scope.launch {
+                delay(STUCK_CHECK_MS)
+                if (hasAppWindow(pkg) && loopGuard.recordStuck(SystemClock.elapsedRealtime())) {
+                    overlay.hide()
+                    Graph.events.add(EventType.BLOCK_LOOP, SystemPackages.label(this@BlockAccessibilityService, pkg))
+                }
+            }
+        }
+    }
+
+    private fun hasAppWindow(pkg: String): Boolean {
+        val list = runCatching { windows }.getOrNull() ?: return false
+        return list.any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_APPLICATION && runCatching { w.root?.packageName?.toString() }.getOrNull() == pkg
+        }
     }
 
     private fun snapshot(): SystemPackages.Snapshot {
@@ -148,8 +165,8 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val SYSTEM_UI = "com.android.systemui"
         private const val QUIET_MS = 2_500L
+        private const val STUCK_CHECK_MS = 1_500L
 
         /** Для S-сценариев: служба подключена в этом процессе. */
         @Volatile var connected = false

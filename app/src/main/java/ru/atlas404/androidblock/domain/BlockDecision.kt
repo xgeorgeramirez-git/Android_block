@@ -22,6 +22,7 @@ object ProtectedApps {
         "com.android.systemui",
         "com.android.settings",
         "com.android.phone",
+        "com.android.incallui",
         "com.android.server.telecom",
         "com.android.emergency",
         "com.android.packageinstaller",
