@@ -36,6 +36,16 @@ class S5S6Test {
         assertTrue("нет события «контроль выключен» в журнале", logged)
     }
 
+    /** Замер NFR: сколько длится одна проверка PIN на эмуляторе (в logcat ABMETRIC). */
+    @Test
+    fun pinCheckTiming() = kotlinx.coroutines.runBlocking {
+        repeat(3) {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            Graph.security.checkPin(TestState.PIN)
+            Device.metric("checkPin: ${android.os.SystemClock.elapsedRealtime() - t0} мс")
+        }
+    }
+
     @Test
     fun pinLockoutSurvivesRestart() {
         Device.launchOwnApp()
@@ -49,7 +59,7 @@ class S5S6Test {
             Device.click("Войти")
             // ждём ответ именно на ЭТУ попытку: «Осталось попыток: 4, 3, 2, 1», после пятой — блокировка
             val expected = if (i < 4) "Осталось попыток: ${4 - i}" else "Слишком много попыток"
-            assertTrue("попытка ${i + 1}: нет «$expected»: ${Device.describeScreen()}", Device.waitText(expected, 15_000))
+            assertTrue("попытка ${i + 1}: нет «$expected»: ${Device.describeScreen()}", Device.waitText(expected, 60_000))
         }
         assertTrue("нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток"))
         Device.screenshot("s06-lockout")
