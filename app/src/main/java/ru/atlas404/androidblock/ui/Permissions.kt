@@ -1,0 +1,185 @@
+package ru.atlas404.androidblock.ui
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
+import ru.atlas404.androidblock.Graph
+import ru.atlas404.androidblock.R
+import ru.atlas404.androidblock.control.A11y
+
+enum class Vendor { XIAOMI, MEIZU, OTHER }
+
+fun vendor(): Vendor {
+    val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+    return when {
+        listOf("xiaomi", "redmi", "poco").any { it in m } -> Vendor.XIAOMI
+        "meizu" in m -> Vendor.MEIZU
+        else -> Vendor.OTHER
+    }
+}
+
+/** Снимок разрешений — перечитывается при каждом возврате в программу. */
+data class PermState(
+    val a11y: Boolean,
+    val notifications: Boolean,
+    val battery: Boolean,
+    val autostartAck: Boolean,
+    val recentsAck: Boolean,
+)
+
+fun readPermState(context: Context, autostartAck: Boolean, recentsAck: Boolean): PermState {
+    val notif = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    return PermState(A11y.isEnabled(context), notif, battery, autostartAck, recentsAck)
+}
+
+private fun Context.safeStart(intent: Intent, fallback: Intent? = null) {
+    val i = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(i) }.onFailure { fallback?.let { f -> runCatching { startActivity(f.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
+}
+
+fun appDetailsIntent(context: Context) =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+/**
+ * Список шагов разрешений (FR-1). [onLeave] — вызывается перед уходом в системные настройки,
+ * чтобы после возврата не спрашивать PIN снова.
+ */
+@Composable
+fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<PermState?>(null) }
+    val vendor = remember { vendor() }
+
+    fun refresh() {
+        scope.launch {
+            val s = readPermState(context, Graph.security.ack("autostart"), Graph.security.ack("recents"))
+            state = s
+            onState(s)
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+    LaunchedEffect(Unit) { refresh() }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    val s = state ?: return
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PermCard(stringResource(R.string.perm_a11y_title), stringResource(R.string.perm_a11y_body), s.a11y) {
+            Button(onClick = { onLeave(); context.safeStart(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                Text(stringResource(R.string.perm_open))
+            }
+            OutlinedButton(onClick = { onLeave(); context.safeStart(appDetailsIntent(context)) }) {
+                Text(stringResource(R.string.perm_a11y_details))
+            }
+        }
+        PermCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body), s.notifications) {
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }) { Text(stringResource(R.string.perm_allow)) }
+        }
+        PermCard(stringResource(R.string.perm_battery_title), stringResource(R.string.perm_battery_body), s.battery) {
+            Button(onClick = {
+                onLeave()
+                context.safeStart(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+                    appDetailsIntent(context),
+                )
+            }) { Text(stringResource(R.string.perm_open)) }
+        }
+        if (vendor != Vendor.OTHER) {
+            val body = if (vendor == Vendor.XIAOMI) R.string.perm_autostart_body_xiaomi else R.string.perm_autostart_body_other
+            PermCard(stringResource(R.string.perm_autostart_title), stringResource(body), s.autostartAck) {
+                Button(onClick = {
+                    onLeave()
+                    if (vendor == Vendor.XIAOMI) {
+                        context.safeStart(
+                            Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                            appDetailsIntent(context),
+                        )
+                    } else {
+                        context.safeStart(appDetailsIntent(context))
+                    }
+                }) { Text(stringResource(R.string.perm_open)) }
+                OutlinedButton(onClick = { scope.launch { Graph.security.setAck("autostart"); refresh() } }) {
+                    Text(stringResource(R.string.perm_i_did))
+                }
+            }
+        }
+        if (vendor == Vendor.XIAOMI) {
+            PermCard(stringResource(R.string.perm_pin_recents_title), stringResource(R.string.perm_pin_recents_body), s.recentsAck) {
+                OutlinedButton(onClick = { scope.launch { Graph.security.setAck("recents"); refresh() } }) {
+                    Text(stringResource(R.string.perm_i_did))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermCard(title: String, body: String, ok: Boolean, actions: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = if (ok) Color(0xFF2E7D32) else Color(0xFFB3261E),
+                )
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(if (ok) R.string.perm_ok else R.string.perm_missing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ok) Color(0xFF2E7D32) else Color(0xFFB3261E),
+                    )
+                }
+            }
+            if (!ok) {
+                Text(body, style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+            }
+        }
+    }
+}

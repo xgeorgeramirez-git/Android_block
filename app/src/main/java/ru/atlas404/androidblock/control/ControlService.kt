@@ -1,0 +1,159 @@
+package ru.atlas404.androidblock.control
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import ru.atlas404.androidblock.Graph
+import ru.atlas404.androidblock.MainActivity
+import ru.atlas404.androidblock.R
+import ru.atlas404.androidblock.data.EventType
+import ru.atlas404.androidblock.domain.ControlTransition
+import ru.atlas404.androidblock.domain.Transition
+import java.util.concurrent.TimeUnit
+
+object Notifications {
+    const val CHANNEL_STATUS = "status"
+    const val CHANNEL_ALERT = "alert"
+    const val ID_STATUS = 1
+    const val ID_ALERT = 2
+
+    fun ensureChannels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_STATUS, context.getString(R.string.channel_status), NotificationManager.IMPORTANCE_MIN),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALERT, context.getString(R.string.channel_alert), NotificationManager.IMPORTANCE_HIGH),
+        )
+    }
+
+    fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun status(context: Context): Notification =
+        NotificationCompat.Builder(context, CHANNEL_STATUS)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle(context.getString(R.string.notif_status_title))
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+
+    fun showControlOff(context: Context) {
+        ensureChannels(context)
+        val n = NotificationCompat.Builder(context, CHANNEL_ALERT)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle(context.getString(R.string.notif_off_title))
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { context.getSystemService(NotificationManager::class.java).notify(ID_ALERT, n) }
+    }
+
+    fun clearControlOff(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(ID_ALERT)
+    }
+}
+
+/** Постоянная служба (ТЗ §3): значок в шторке держит процесс живым на HyperOS/Flyme. */
+class ControlService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Notifications.ensureChannels(this)
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        runCatching { ServiceCompat.startForeground(this, Notifications.ID_STATUS, Notifications.status(this), type) }
+            .onFailure { stopSelf() }
+        return START_STICKY
+    }
+
+    companion object {
+        /** Запуск из фона может быть запрещён системой — тогда тихо пропускаем, сторож проверит позже. */
+        fun start(context: Context) {
+            runCatching { context.startForegroundService(Intent(context, ControlService::class.java)) }
+        }
+    }
+}
+
+/** Сторож (FR-6): раз в 15 мин и после загрузки проверяет, включён ли контроль. Работает по возможности. */
+object Watchdog {
+    private const val WORK = "watchdog"
+    private const val PREFS = "watchdog"
+    private const val KEY = "enabled"
+
+    fun schedule(context: Context) {
+        val req = PeriodicWorkRequestBuilder<WatchdogWorker>(15, TimeUnit.MINUTES).build()
+        runCatching {
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+    }
+
+    /** Прошлое состояние — в SharedPreferences: читается синхронно из службы. */
+    fun rememberState(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, enabled).apply()
+        if (enabled) Notifications.clearControlOff(context)
+    }
+
+    private fun previous(context: Context): Boolean? {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (p.contains(KEY)) p.getBoolean(KEY, false) else null
+    }
+
+    suspend fun check(context: Context) {
+        Graph.init(context)
+        if (!Graph.security.isSetUp()) return
+        val now = A11y.isEnabled(context)
+        when (ControlTransition.of(previous(context), now)) {
+            Transition.TURNED_OFF -> Graph.events.add(EventType.CONTROL_OFF, "сторож")
+            Transition.TURNED_ON, Transition.NONE -> Unit
+        }
+        rememberState(context, now)
+        if (now) ControlService.start(context) else Notifications.showControlOff(context)
+    }
+}
+
+class WatchdogWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Watchdog.check(applicationContext)
+        return Result.success()
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                Graph.init(context)
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED) Graph.events.add(EventType.BOOT)
+                Watchdog.schedule(context)
+                Watchdog.check(context)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

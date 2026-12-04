@@ -1,0 +1,40 @@
+package ru.atlas404.androidblock
+
+import android.app.Application
+import android.content.Context
+import ru.atlas404.androidblock.control.Watchdog
+import ru.atlas404.androidblock.data.AppDatabase
+import ru.atlas404.androidblock.data.EventLog
+import ru.atlas404.androidblock.data.RuleStore
+import ru.atlas404.androidblock.data.SecurityStore
+
+/** Единая точка доступа к базе и хранилищам (программа маленькая — без DI-фреймворка). */
+object Graph {
+    @Volatile private var initialized = false
+    lateinit var db: AppDatabase
+        private set
+    lateinit var events: EventLog
+        private set
+    lateinit var rules: RuleStore
+        private set
+    lateinit var security: SecurityStore
+        private set
+
+    @Synchronized
+    fun init(context: Context) {
+        if (initialized) return
+        db = AppDatabase.create(context.applicationContext)
+        events = EventLog(db.events())
+        rules = RuleStore(db.rules(), events)
+        security = SecurityStore(db.settings(), events)
+        initialized = true
+    }
+}
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Graph.init(this)
+        Watchdog.schedule(this)
+    }
+}

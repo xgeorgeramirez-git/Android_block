@@ -27,15 +27,62 @@ object Device {
         return ui.executeShellCommand(cmd)
     }
 
+    fun wakeAndUnlock() {
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+        shell("input keyevent 82")
+    }
+
     fun launchOwnApp() {
+        wakeAndUnlock()
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(intent)
         ui.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 10_000)
     }
 
-    fun waitText(text: String, timeoutMs: Long = 5_000): Boolean =
+    fun waitText(text: String, timeoutMs: Long = 10_000): Boolean =
         ui.wait(Until.hasObject(By.textContains(text)), timeoutMs) == true
+
+    /** Что сейчас на экране — для текста ошибки, т.к. скриншоты из CI недоступны. */
+    fun describeScreen(): String {
+        val texts = ui.findObjects(By.textContains("")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(25)
+        val focus = shell("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim()
+        return "пакет=${ui.currentPackageName}; фокус=$focus; тексты=$texts"
+    }
+
+    fun waitUntil(timeoutMs: Long, cond: () -> Boolean): Boolean {
+        val end = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (android.os.SystemClock.uptimeMillis() < end) {
+            if (cond()) return true
+            Thread.sleep(50)
+        }
+        return cond()
+    }
+
+    fun typeInto(index: Int, text: String) {
+        val fields = ui.wait(Until.findObjects(By.clazz("android.widget.EditText")), 5_000)
+            ?: error("нет полей ввода: ${describeScreen()}")
+        fields[index].text = text
+    }
+
+    fun click(text: String) {
+        val o = ui.wait(Until.findObject(By.text(text)), 5_000) ?: error("нет кнопки «$text»: ${describeScreen()}")
+        o.click()
+    }
+
+    fun enableA11y(enable: Boolean) {
+        val comp = "${context.packageName}/${ru.atlas404.androidblock.control.BlockAccessibilityService::class.java.name}"
+        if (enable) {
+            shell("settings put secure enabled_accessibility_services $comp")
+            shell("settings put secure accessibility_enabled 1")
+        } else {
+            shell("settings delete secure enabled_accessibility_services")
+        }
+    }
+
+    fun resolvePackage(intent: Intent): String? =
+        context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
 
     fun screenshot(name: String) {
         val dir = java.io.File(context.getExternalFilesDir(null), "screens").apply { mkdirs() }

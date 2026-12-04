@@ -3,39 +3,54 @@ package ru.atlas404.androidblock
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import ru.atlas404.androidblock.control.A11y
+import ru.atlas404.androidblock.control.ControlService
+import ru.atlas404.androidblock.ui.AppViewModel
+import ru.atlas404.androidblock.ui.HomeScreen
+import ru.atlas404.androidblock.ui.PinScreen
+import ru.atlas404.androidblock.ui.RecoveryScreen
+import ru.atlas404.androidblock.ui.Screen
+import ru.atlas404.androidblock.ui.WizardScreen
 
 class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    SkeletonScreen(BuildConfigInfo.versionName(this))
+                    val screen by vm.screen.collectAsState()
+                    when (screen) {
+                        Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        Screen.Wizard -> WizardScreen(vm)
+                        Screen.Pin -> PinScreen(vm)
+                        Screen.Recovery -> RecoveryScreen(vm)
+                        Screen.Home -> HomeScreen(vm)
+                    }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun SkeletonScreen(version: String) {
-    Column(
-        modifier = Modifier.padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(stringResource(R.string.skeleton_title), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.skeleton_body), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.skeleton_version, version), style = MaterialTheme.typography.bodyMedium)
+    override fun onResume() {
+        super.onResume()
+        // Программа на экране — запуск постоянной службы разрешён
+        if (A11y.isEnabled(this)) ControlService.start(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.onBackground()
     }
 }

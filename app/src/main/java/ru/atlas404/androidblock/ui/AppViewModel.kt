@@ -1,0 +1,193 @@
+package ru.atlas404.androidblock.ui
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.atlas404.androidblock.Graph
+import ru.atlas404.androidblock.control.LaunchableApp
+import ru.atlas404.androidblock.control.SystemPackages
+import ru.atlas404.androidblock.data.AppStatus
+import ru.atlas404.androidblock.data.EventType
+import ru.atlas404.androidblock.data.PinResult
+import ru.atlas404.androidblock.domain.PinPolicy
+import ru.atlas404.androidblock.domain.PinProblem
+import ru.atlas404.androidblock.domain.RecoveryCode
+
+sealed interface Screen {
+    data object Loading : Screen
+    data object Wizard : Screen
+    data object Pin : Screen
+    data object Recovery : Screen
+    data object Home : Screen
+}
+
+/** Шаги мастера (FR-1). Номер шага хранится — мастер можно прервать и продолжить. */
+object WizardStep {
+    const val WELCOME = 0
+    const val PIN = 1
+    const val PIN_REPEAT = 2
+    const val RECOVERY = 3
+    const val PERMISSIONS = 4
+}
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val security get() = Graph.security
+
+    private val _screen = MutableStateFlow<Screen>(Screen.Loading)
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
+
+    private val _wizardStep = MutableStateFlow(WizardStep.WELCOME)
+    val wizardStep: StateFlow<Int> = _wizardStep.asStateFlow()
+
+    /** Черновик PIN держится только в памяти до шага «Я записала код». */
+    private var pinDraft: String? = null
+    private val _recoveryCode = MutableStateFlow<String?>(null)
+    val recoveryCode: StateFlow<String?> = _recoveryCode.asStateFlow()
+
+    private val _apps = MutableStateFlow<List<LaunchableApp>?>(null)
+    val apps: StateFlow<List<LaunchableApp>?> = _apps.asStateFlow()
+    private val _protected = MutableStateFlow<Set<String>>(emptySet())
+    val protectedApps: StateFlow<Set<String>> = _protected.asStateFlow()
+    val rules = Graph.rules.observeAll()
+
+    /** Мама ушла в системные настройки из программы — короткое окно без повторного PIN. */
+    private var keepSessionUntil = 0L
+
+    init {
+        Graph.init(app)
+        viewModelScope.launch {
+            if (security.isSetUp()) {
+                _screen.value = Screen.Pin
+            } else {
+                val saved = security.wizardStep()
+                _wizardStep.value = if (saved >= WizardStep.PERMISSIONS) WizardStep.PERMISSIONS else WizardStep.WELCOME
+                _screen.value = Screen.Wizard
+            }
+        }
+    }
+
+    // ---------- Сессия ----------
+
+    fun expectReturnFromSettings() {
+        keepSessionUntil = SystemClock.elapsedRealtime() + 5 * 60_000
+    }
+
+    /** Программа ушла в фон: снова нужен PIN (кроме возврата из системных настроек). */
+    fun onBackground() {
+        if (_screen.value == Screen.Home && SystemClock.elapsedRealtime() > keepSessionUntil) {
+            _screen.value = Screen.Pin
+        }
+    }
+
+    fun lock() {
+        _screen.value = Screen.Pin
+    }
+
+    // ---------- Мастер ----------
+
+    fun wizardGo(step: Int) {
+        _wizardStep.value = step
+    }
+
+    /** Шаг PIN: null — подходит, иначе причина. */
+    fun wizardSetPin(pin: String): PinProblem? {
+        PinPolicy.validate(pin)?.let { return it }
+        pinDraft = pin
+        _wizardStep.value = WizardStep.PIN_REPEAT
+        return null
+    }
+
+    /** false — не совпал, мастер возвращается к вводу PIN. */
+    fun wizardRepeatPin(pin: String): Boolean {
+        if (pin != pinDraft) {
+            pinDraft = null
+            _wizardStep.value = WizardStep.PIN
+            return false
+        }
+        _recoveryCode.value = RecoveryCode.generate()
+        _wizardStep.value = WizardStep.RECOVERY
+        return true
+    }
+
+    fun wizardConfirmRecovery() {
+        val pin = pinDraft ?: return wizardGo(WizardStep.PIN)
+        val code = _recoveryCode.value?.let(RecoveryCode::normalize) ?: return wizardGo(WizardStep.PIN)
+        viewModelScope.launch {
+            security.saveSecrets(pin, code)
+            security.setWizardStep(WizardStep.PERMISSIONS)
+            pinDraft = null
+            _recoveryCode.value = null
+            _wizardStep.value = WizardStep.PERMISSIONS
+        }
+    }
+
+    fun wizardFinish() {
+        viewModelScope.launch {
+            security.markSetUpDone()
+            Graph.events.add(EventType.PIN_CHANGED, "первая настройка")
+            _screen.value = Screen.Home
+        }
+    }
+
+    // ---------- Вход ----------
+
+    suspend fun enterPin(pin: String): PinResult {
+        val r = security.checkPin(pin)
+        if (r == PinResult.Ok) _screen.value = Screen.Home
+        return r
+    }
+
+    suspend fun remainingLockMs() = security.remainingLockMs()
+
+    fun openRecovery() {
+        _screen.value = Screen.Recovery
+    }
+
+    fun closeRecovery() {
+        _screen.value = Screen.Pin
+    }
+
+    suspend fun checkRecovery(input: String): Boolean {
+        val code = RecoveryCode.normalize(input) ?: return false
+        return security.checkRecovery(code)
+    }
+
+    suspend fun setPinAfterRecovery(pin: String) {
+        security.setPin(pin, EventType.RECOVERY_USED)
+        _screen.value = Screen.Home
+    }
+
+    /** Смена PIN в настройках: нужен текущий. */
+    suspend fun changePin(old: String, new: String): PinResult {
+        val r = security.checkPin(old)
+        if (r == PinResult.Ok) security.setPin(new, EventType.PIN_CHANGED)
+        return r
+    }
+
+    // ---------- Приложения ----------
+
+    fun loadApps() {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val (list, prot) = withContext(Dispatchers.IO) {
+                SystemPackages.launchableApps(ctx) to SystemPackages.protectedSet(ctx)
+            }
+            _protected.value = prot
+            _apps.value = list
+        }
+    }
+
+    fun setBlocked(app: LaunchableApp, blocked: Boolean) {
+        if (app.packageName in _protected.value) return
+        viewModelScope.launch {
+            Graph.rules.setStatus(app.packageName, app.label, if (blocked) AppStatus.BLOCKED else AppStatus.FREE)
+        }
+    }
+}

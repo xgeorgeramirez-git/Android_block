@@ -1,0 +1,70 @@
+package ru.atlas404.androidblock
+
+import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.atlas404.androidblock.control.BlockAccessibilityService
+import ru.atlas404.androidblock.control.BlockOverlay
+
+/** S2: запрещённое приложение закрывается окном блокировки (FR-4, NFR-1). S3: лаунчер не блокируется (R8). */
+@RunWith(AndroidJUnit4::class)
+class S2BlockTest {
+    private val contacts by lazy {
+        Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS))
+            ?: Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
+            ?: error("нет приложения для проверки")
+    }
+    private val launcher by lazy { Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))!! }
+
+    @Before
+    fun setUp() {
+        TestState.clean()
+        Device.wakeAndUnlock()
+        Device.enableA11y(true)
+        assertTrue("служба не подключилась", Device.waitUntil(15_000) { BlockAccessibilityService.connected })
+    }
+
+    @After
+    fun tearDown() {
+        Device.ui.pressHome()
+    }
+
+    @Test
+    fun blockedAppIsClosed() {
+        TestState.block(contacts)
+        Thread.sleep(500) // кэш запрещённых обновляется из базы
+        val start = SystemClock.elapsedRealtime()
+        Device.context.startActivity(
+            Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        val shown = Device.waitUntil(5_000) { BlockOverlay.visible }
+        val ms = BlockAccessibilityService.lastBlockAt - start
+        Log.i("S2", "NFR-1: блокировка за $ms мс")
+        println("NFR-1: блокировка за $ms мс")
+        Device.screenshot("s02-blocked")
+        assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", shown)
+        assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)
+        Thread.sleep(500)
+        assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
+        Device.click("На рабочий стол")
+        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+    }
+
+    @Test
+    fun launcherIsNeverBlocked() {
+        TestState.block(launcher)
+        Thread.sleep(500)
+        Device.ui.pressHome()
+        Thread.sleep(1_500)
+        Device.screenshot("s03-launcher")
+        assertFalse("лаунчер заблокирован: ${Device.describeScreen()}", BlockOverlay.visible)
+    }
+}

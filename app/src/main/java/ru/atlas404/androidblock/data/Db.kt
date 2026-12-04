@@ -1,0 +1,103 @@
+package ru.atlas404.androidblock.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** Статус приложения (ТЗ §2). GROUP появится в M2. */
+object AppStatus {
+    const val FREE = "FREE"
+    const val BLOCKED = "BLOCKED"
+}
+
+@Entity(tableName = "app_rule")
+data class AppRule(
+    @PrimaryKey val packageName: String,
+    val label: String,
+    val status: String = AppStatus.FREE,
+    val groupId: Long? = null,
+)
+
+@Entity(tableName = "settings")
+data class Setting(
+    @PrimaryKey val key: String,
+    val value: String,
+)
+
+@Entity(tableName = "event_log")
+data class EventEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ts: Long,
+    val type: String,
+    val details: String = "",
+)
+
+/** Типы событий журнала (FR-7, отображение — M3). */
+object EventType {
+    const val CONTROL_ON = "CONTROL_ON"
+    const val CONTROL_OFF = "CONTROL_OFF"
+    const val PIN_FAIL = "PIN_FAIL"
+    const val PIN_CHANGED = "PIN_CHANGED"
+    const val RECOVERY_USED = "RECOVERY_USED"
+    const val BOOT = "BOOT"
+    const val RULE_CHANGED = "RULE_CHANGED"
+}
+
+@Dao
+interface RuleDao {
+    @Query("SELECT packageName FROM app_rule WHERE status = 'BLOCKED'")
+    fun observeBlocked(): Flow<List<String>>
+
+    @Query("SELECT * FROM app_rule")
+    fun observeAll(): Flow<List<AppRule>>
+
+    @Upsert
+    suspend fun upsert(rule: AppRule)
+}
+
+@Dao
+interface SettingDao {
+    @Query("SELECT value FROM settings WHERE `key` = :key")
+    suspend fun get(key: String): String?
+
+    @Query("SELECT value FROM settings WHERE `key` = :key")
+    fun observe(key: String): Flow<String?>
+
+    @Upsert
+    suspend fun put(setting: Setting)
+
+    @Query("DELETE FROM settings WHERE `key` = :key")
+    suspend fun remove(key: String)
+}
+
+@Dao
+interface EventDao {
+    @Insert
+    suspend fun insert(entry: EventEntry)
+
+    @Query("SELECT * FROM event_log ORDER BY ts DESC, id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<EventEntry>
+
+    @Query("DELETE FROM event_log WHERE ts < :beforeMs")
+    suspend fun deleteOlderThan(beforeMs: Long)
+}
+
+@Database(entities = [AppRule::class, Setting::class, EventEntry::class], version = 1, exportSchema = true)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun rules(): RuleDao
+    abstract fun settings(): SettingDao
+    abstract fun events(): EventDao
+
+    companion object {
+        fun create(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "android_block.db").build()
+    }
+}

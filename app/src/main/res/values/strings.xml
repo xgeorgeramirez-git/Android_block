@@ -1,7 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Android_block</string>
-    <string name="skeleton_title">Android_block</string>
-    <string name="skeleton_body">Программа установлена. Это пустая заготовка: контроль приложений появится в следующей версии.</string>
-    <string name="skeleton_version">Версия %1$s</string>
+    <string name="a11y_label">Android_block — контроль приложений</string>
+    <string name="a11y_description">Нужно, чтобы закрывать приложения, запрещённые родителем. Программа не читает и никуда не отправляет то, что на экране.</string>
+
+    <!-- Экран блокировки -->
+    <string name="block_title">Приложение «%1$s» запрещено родителем</string>
+    <string name="block_hint">Остальные приложения работают как обычно.</string>
+    <string name="block_to_home">На рабочий стол</string>
+
+    <!-- Уведомления -->
+    <string name="channel_status">Контроль включён</string>
+    <string name="channel_alert">Контроль выключен</string>
+    <string name="notif_status_title">Android_block: контроль включён</string>
+    <string name="notif_off_title">Контроль выключен: откройте Android_block</string>
+
+    <!-- Мастер -->
+    <string name="wizard_welcome_title">Добро пожаловать</string>
+    <string name="wizard_welcome_body">Android_block запрещает выбранные приложения на этом телефоне. Остальным телефоном ребёнок пользуется как обычно.\n\nНастройка займёт пару минут: придумаете PIN, запишете код восстановления и включите несколько разрешений.</string>
+    <string name="wizard_start">Начать</string>
+    <string name="wizard_pin_title">Придумайте PIN</string>
+    <string name="wizard_pin_body">PIN из 4–8 цифр. Его знает только родитель: без PIN нельзя менять настройки.</string>
+    <string name="wizard_pin_repeat_title">Повторите PIN</string>
+    <string name="wizard_pin_mismatch">PIN не совпадает, попробуйте ещё раз</string>
+    <string name="pin_too_short">Нужно не меньше 4 цифр</string>
+    <string name="pin_too_long">Не больше 8 цифр</string>
+    <string name="pin_not_digits">Только цифры</string>
+    <string name="next">Далее</string>
+    <string name="back">Назад</string>
+    <string name="wizard_recovery_title">Код восстановления</string>
+    <string name="wizard_recovery_body">Если забудете PIN, этим кодом можно задать новый. Запишите его на бумаге и храните отдельно от телефона. Больше он показан не будет.</string>
+    <string name="wizard_recovery_ack">Я записала код</string>
+    <string name="wizard_perm_title">Разрешения</string>
+    <string name="wizard_perm_body">Включите по очереди. После каждого шага вернитесь сюда — галочка появится сама.</string>
+    <string name="wizard_done">Готово</string>
+    <string name="wizard_done_need_a11y">Чтобы закончить, включите «Контроль приложений»</string>
+
+    <string name="perm_a11y_title">Контроль приложений</string>
+    <string name="perm_a11y_body">Настройки → Спецвозможности → Android_block → включить.\n\nЕсли переключатель серый или система не даёт включить: нажмите «Сведения о приложении» → ⋮ (вверху справа) → «Разрешить ограниченные настройки», затем снова включите.</string>
+    <string name="perm_a11y_details">Сведения о приложении</string>
+    <string name="perm_notif_title">Уведомления</string>
+    <string name="perm_notif_body">Чтобы программа могла сообщить, если контроль выключится.</string>
+    <string name="perm_battery_title">Батарея без ограничений</string>
+    <string name="perm_battery_body">Чтобы телефон не выключал контроль для экономии заряда.</string>
+    <string name="perm_autostart_title">Автозапуск</string>
+    <string name="perm_autostart_body_xiaomi">Включите автозапуск для Android_block. На Xiaomi: Безопасность → Разрешения → Автозапуск.</string>
+    <string name="perm_autostart_body_other">В сведениях о приложении разрешите автозапуск и работу в фоне, если такие пункты есть.</string>
+    <string name="perm_pin_recents_title">Закрепить в недавних</string>
+    <string name="perm_pin_recents_body">Откройте список недавних приложений, зажмите карточку Android_block и нажмите на замок. Тогда очистка памяти не закроет программу.</string>
+    <string name="perm_open">Открыть настройки</string>
+    <string name="perm_allow">Разрешить</string>
+    <string name="perm_i_did">Я сделала</string>
+    <string name="perm_ok">Включено</string>
+    <string name="perm_missing">Не включено</string>
+
+    <!-- Вход -->
+    <string name="pin_enter_title">Введите PIN</string>
+    <string name="pin_enter">Войти</string>
+    <string name="pin_wrong">Неверный PIN. Осталось попыток: %1$d</string>
+    <string name="pin_locked">Слишком много попыток. Подождите %1$s</string>
+    <string name="pin_forgot">Забыли PIN?</string>
+    <string name="recovery_title">Код восстановления</string>
+    <string name="recovery_body">Введите код, который вы записали при настройке.</string>
+    <string name="recovery_wrong">Код не подходит. Проверьте и введите ещё раз</string>
+    <string name="recovery_new_pin_title">Новый PIN</string>
+    <string name="checking">Проверяю…</string>
+
+    <!-- Главный экран -->
+    <string name="tab_apps">Приложения</string>
+    <string name="tab_settings">Настройки</string>
+    <string name="control_off_banner">Контроль не работает</string>
+    <string name="control_off_fix">Исправить</string>
+    <string name="apps_search">Поиск</string>
+    <string name="apps_blocked">Запрещено</string>
+    <string name="apps_protected">Нельзя запретить</string>
+    <string name="apps_saved">Изменения действуют сразу</string>
+    <string name="apps_loading">Загружаю список приложений…</string>
+    <string name="apps_empty">Ничего не нашлось</string>
+
+    <!-- Настройки -->
+    <string name="settings_change_pin">Сменить PIN</string>
+    <string name="settings_old_pin">Текущий PIN</string>
+    <string name="settings_new_pin">Новый PIN</string>
+    <string name="settings_new_pin_repeat">Новый PIN ещё раз</string>
+    <string name="settings_pin_changed">PIN изменён</string>
+    <string name="settings_permissions">Проверить разрешения</string>
+    <string name="settings_lock">Выйти</string>
+    <string name="settings_version">Версия %1$s</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
 </resources>

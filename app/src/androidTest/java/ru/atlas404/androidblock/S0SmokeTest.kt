@@ -9,10 +9,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class S0SmokeTest {
     @Test
-    fun appStartsAndShowsTitle() {
+    fun appStarts() {
         Device.launchOwnApp()
-        val ok = Device.waitText("Android_block")
+        val ok = Device.waitUntil(15_000) { Device.ui.currentPackageName == Device.context.packageName }
         Device.screenshot("s00-smoke")
-        assertTrue("заголовок программы не появился", ok)
+        assertTrue("программа не на экране: ${Device.describeScreen()}", ok)
     }
 }

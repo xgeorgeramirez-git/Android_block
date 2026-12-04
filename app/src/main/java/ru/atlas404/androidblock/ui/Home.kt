@@ -1,0 +1,216 @@
+package ru.atlas404.androidblock.ui
+
+import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.atlas404.androidblock.BuildConfigInfo
+import ru.atlas404.androidblock.R
+import ru.atlas404.androidblock.control.A11y
+import ru.atlas404.androidblock.control.LaunchableApp
+import ru.atlas404.androidblock.data.AppStatus
+import ru.atlas404.androidblock.data.PinResult
+
+@Composable
+fun HomeScreen(vm: AppViewModel) {
+    val context = LocalContext.current
+    var tab by remember { mutableIntStateOf(0) }
+    var fixing by remember { mutableStateOf(false) }
+    var controlOn by remember { mutableStateOf(true) }
+    val snackbar = remember { SnackbarHostState() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controlOn = A11y.isEnabled(context) }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0; fixing = false },
+                    icon = { Icon(Icons.Filled.List, null) }, label = { Text(stringResource(R.string.tab_apps)) })
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1; fixing = false },
+                    icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
+            }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (!controlOn && !fixing) {
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFFB3261E)).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.control_off_banner), color = Color.White, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { fixing = true }) { Text(stringResource(R.string.control_off_fix), color = Color.White) }
+                }
+            }
+            when {
+                fixing -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Title(stringResource(R.string.wizard_perm_title))
+                    PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y })
+                    Button(onClick = { fixing = false }) { Text(stringResource(R.string.wizard_done)) }
+                }
+                tab == 0 -> AppsTab(vm, snackbar)
+                else -> SettingsTab(vm, onPermissions = { fixing = true })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
+    val apps by vm.apps.collectAsState()
+    val protectedApps by vm.protectedApps.collectAsState()
+    val rules by vm.rules.collectAsState(initial = emptyMap())
+    var query by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val savedText = stringResource(R.string.apps_saved)
+    LaunchedEffect(Unit) { vm.loadApps() }
+
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            label = { Text(stringResource(R.string.apps_search)) },
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        )
+        val list = apps
+        if (list == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.apps_loading)) }
+            return@Column
+        }
+        val shown = list.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+        if (shown.isEmpty()) {
+            Text(stringResource(R.string.apps_empty), modifier = Modifier.padding(16.dp))
+            return@Column
+        }
+        LazyColumn {
+            items(shown, key = { it.packageName }) { app ->
+                AppRow(
+                    app = app,
+                    blocked = rules[app.packageName]?.status == AppStatus.BLOCKED,
+                    isProtected = app.packageName in protectedApps,
+                    onToggle = { on ->
+                        vm.setBlocked(app, on)
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(savedText) }
+                    },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, onToggle: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(null, app.packageName) { value = loadIcon(context, app.packageName) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) } ?: Spacer(Modifier.size(40.dp))
+        Text(app.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+        if (isProtected) {
+            Text(stringResource(R.string.apps_protected), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Switch(checked = blocked, onCheckedChange = onToggle)
+                Text(stringResource(R.string.apps_blocked), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+}
+
+@Composable
+private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
+    val context = LocalContext.current
+    var changing by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    val wrongFmt = stringResource(R.string.pin_wrong)
+    val lockedFmt = stringResource(R.string.pin_locked)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (changing) {
+            NewPinForm(
+                title = stringResource(R.string.settings_change_pin),
+                withOld = true,
+                onCancel = { changing = false },
+                onSave = { null },
+                onSaveWithOld = { old, new ->
+                    when (val r = vm.changePin(old, new)) {
+                        PinResult.Ok -> { changing = false; done = true; null }
+                        is PinResult.Wrong -> wrongFmt.format(r.attemptsLeft)
+                        is PinResult.Locked -> lockedFmt.format(formatWait(r.remainingMs))
+                    }
+                },
+            )
+        } else {
+            if (done) Text(stringResource(R.string.settings_pin_changed), color = Color(0xFF2E7D32))
+            OutlinedButton(onClick = { changing = true; done = false }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_change_pin))
+            }
+            OutlinedButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_permissions))
+            }
+            OutlinedButton(onClick = { vm.lock() }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_lock))
+            }
+            Text(stringResource(R.string.settings_version, BuildConfigInfo.versionName(context)), color = Color.Gray)
+        }
+    }
+}
