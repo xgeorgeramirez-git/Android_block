@@ -155,7 +155,9 @@ class BlockAccessibilityService : AccessibilityService() {
      * true — экран закрыт окном «Нужен PIN родителя».
      */
     private fun checkGuard(pkg: String, eventTitle: String?): Boolean {
-        val title = activeWindowTitle() ?: eventTitle
+        // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
+        // (S8 поймал «Home» вместо «Звук» — AB-20)
+        val title = windowTitleFor(pkg) ?: eventTitle
         val d = ru.atlas404.androidblock.domain.SettingsGuard.decide(
             ru.atlas404.androidblock.domain.ScreenInfo(pkg, title),
             setupDone = setupDone,
@@ -171,13 +173,17 @@ class BlockAccessibilityService : AccessibilityService() {
         return true
     }
 
-    /** Заголовок активного окна; если его нет — верхняя надпись окна. */
-    private fun activeWindowTitle(): String? {
-        val w = runCatching { windows }.getOrNull()
-            ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) } ?: return null
-        w.title?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-        val root = runCatching { w.root }.getOrNull() ?: return null
-        return topText(root)
+    /** Заголовок окна приложения [pkg]; если заголовка нет — верхняя надпись окна. */
+    private fun windowTitleFor(pkg: String): String? {
+        val list = runCatching { windows }.getOrNull() ?: return null
+        for (w in list) {
+            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = runCatching { w.root }.getOrNull() ?: continue
+            if (root.packageName?.toString() != pkg) continue
+            w.title?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+            return topText(root)
+        }
+        return null
     }
 
     /** Первая надпись в верхней четверти экрана (заголовок раздела Настроек). */
