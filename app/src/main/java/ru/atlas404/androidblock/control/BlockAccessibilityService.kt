@@ -28,7 +28,9 @@ import ru.atlas404.androidblock.domain.Transition
 class BlockAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var overlay: BlockOverlay
-    private val loopGuard = BlockLoopGuard()
+    /** Предохранитель — свой для каждого приложения: пауза одного не снимает запрет с остальных (ревью M1). */
+    private val loopGuards = HashMap<String, BlockLoopGuard>()
+    private fun guard(pkg: String) = loopGuards.getOrPut(pkg) { BlockLoopGuard() }
 
     @Volatile private var blocked: Set<String> = emptySet()
     private var snapshot = SystemPackages.Snapshot(emptySet(), emptySet(), emptySet())
@@ -75,7 +77,7 @@ class BlockAccessibilityService : AccessibilityService() {
         // Только если у звонилки/SMS действительно активное окно на экране: системные службы связи
         // шлют события и без окна — иначе окно блокировки пропадало бы само (найдено S2)
         if (overlay.isShown && pkg in snap.comms && hasActiveAppWindow(pkg)) {
-            android.util.Log.i("ABMETRIC", "окно блокировки убрано: вперёд вышел $pkg")
+            ru.atlas404.androidblock.DebugLog.i("окно блокировки убрано: вперёд вышел $pkg")
             overlay.hide()
             return
         }
@@ -115,7 +117,11 @@ class BlockAccessibilityService : AccessibilityService() {
      */
     private fun block(pkg: String, newLaunch: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (loopGuard.isPaused(now)) return
+        if (guard(pkg).isPaused(now)) {
+            // Пауза только окна блокировки над застрявшим окном; новый запуск на весь экран всё равно уводим на рабочий стол
+            if (newLaunch) performGlobalAction(GLOBAL_ACTION_HOME)
+            return
+        }
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
@@ -125,12 +131,15 @@ class BlockAccessibilityService : AccessibilityService() {
             stuckCheck = scope.launch {
                 delay(STUCK_CHECK_MS)
                 if (!overlay.isShown || !hasAppWindow(pkg)) return@launch
-                // Окно ещё в списке — возможно, просто медленная анимация. Второй «Домой» и вторая проверка.
+                // Окно ещё в списке — медленная анимация или плавающее окно. «Назад» (закрывает плавающее
+                // окно, если оно в фокусе — окно блокировки фокус не берёт), затем второй «Домой» и вторая проверка.
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                delay(300)
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 delay(STUCK_CHECK_MS)
                 if (!overlay.isShown || !hasAppWindow(pkg)) return@launch
-                android.util.Log.i("ABMETRIC", "застревание: $pkg, окна=${windowsSummary()}")
-                if (loopGuard.recordStuck(SystemClock.elapsedRealtime())) {
+                ru.atlas404.androidblock.DebugLog.i("застревание: $pkg, окна=${windowsSummary()}")
+                if (guard(pkg).recordStuck(SystemClock.elapsedRealtime())) {
                     overlay.hide()
                     Graph.events.add(EventType.BLOCK_LOOP, SystemPackages.label(this@BlockAccessibilityService, pkg))
                 }

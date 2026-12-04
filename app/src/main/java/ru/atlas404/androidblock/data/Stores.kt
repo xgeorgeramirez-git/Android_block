@@ -94,7 +94,7 @@ class SecurityStore(private val dao: SettingDao, private val log: EventLog) {
         val stored = dao.get(key) ?: return PinResult.Wrong(PinLockout.attemptsLeft(state), 0)
         val t0 = SystemClock.elapsedRealtime()
         val ok = withContext(Dispatchers.Default) { SecretHasher.verify(secret, stored) }
-        android.util.Log.i("ABMETRIC", "проверка секрета: ${SystemClock.elapsedRealtime() - t0} мс")
+        ru.atlas404.androidblock.DebugLog.i("проверка секрета: ${SystemClock.elapsedRealtime() - t0} мс")
         return if (ok) {
             saveLockout(PinLockout.onSuccess())
             PinResult.Ok

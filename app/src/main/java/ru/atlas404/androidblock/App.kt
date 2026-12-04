@@ -34,6 +34,7 @@ object Graph {
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        DebugLog.init(this)
         Graph.init(this)
         Watchdog.schedule(this)
     }
