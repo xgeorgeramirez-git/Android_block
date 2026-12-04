@@ -26,8 +26,7 @@ class S5S6Test {
         assertTrue("служба не отключилась", Device.waitUntil(10_000) { !BlockAccessibilityService.connected })
         Device.launchOwnApp()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
-        Device.typeInto(0, TestState.PIN)
-        Device.click("Войти")
+        Device.enterPinUntilInside(TestState.PIN)
         assertTrue("нет плашки: ${Device.describeScreen()}", Device.waitText("Контроль не работает"))
         Device.screenshot("s05-control-off")
         val logged = Device.waitUntil(5_000) {

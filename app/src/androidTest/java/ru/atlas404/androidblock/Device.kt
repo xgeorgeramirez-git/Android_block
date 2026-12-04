@@ -107,6 +107,16 @@ object Device {
         ui.waitForIdle()
     }
 
+    /** Ввод верного PIN с повтором нажатия (AB-18): ждём, что экран «Введите PIN» сменился. */
+    fun enterPinUntilInside(pin: String) {
+        typeInto(0, pin)
+        repeat(4) {
+            click("Войти")
+            if (waitUntil(8_000) { ui.findObject(By.text("Войти")) == null }) return
+        }
+        error("PIN не принят: ${describeScreen()}")
+    }
+
     fun enableA11y(enable: Boolean) {
         val comp = "${context.packageName}/${ru.atlas404.androidblock.control.BlockAccessibilityService::class.java.name}"
         if (enable) {
