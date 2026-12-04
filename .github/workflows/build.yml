@@ -33,6 +33,7 @@ jobs:
         run: ./gradlew --no-daemon testReleaseUnitTest
 
       - name: Сводка тестов
+        if: always()
         run: |
           DIR=app/build/test-results/testReleaseUnitTest
           python3 - "$DIR" <<'PY'
