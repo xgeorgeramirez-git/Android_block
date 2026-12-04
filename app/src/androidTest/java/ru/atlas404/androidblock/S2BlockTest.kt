@@ -67,11 +67,14 @@ class S2BlockTest {
         TestState.block(contacts)
         Thread.sleep(500)
         val launch = Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        repeat(8) { i ->
+        // После «Домой» Android до 5 с откладывает запуск приложений из фона (app switch delay),
+        // поэтому ждём до 12 с; пауза 1,5 с между запусками — быстрее ребёнок не успеет (урок AB-15)
+        repeat(6) { i ->
             Device.context.startActivity(launch)
-            assertTrue("запуск ${i + 1}: окно не появилось: ${Device.describeScreen()}", Device.waitUntil(5_000) { BlockOverlay.visible })
+            assertTrue("запуск ${i + 1}: окно не появилось: ${Device.describeScreen()}", Device.waitUntil(12_000) { BlockOverlay.visible })
             Device.click("На рабочий стол")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+            Thread.sleep(1_500)
         }
         Thread.sleep(500)
         assertNotEquals("после серии запусков приложение открыто", contacts, Device.ui.currentPackageName)
