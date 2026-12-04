@@ -176,8 +176,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
+            adb shell settings put global hide_error_dialogs 1 || true
+            sleep 20
             ./gradlew --no-daemon connectedDebugAndroidTest || (echo FAILED > e2e-failed.txt)
             adb pull /sdcard/Android/data/ru.atlas404.androidblock/files/screens screens || true
+            cat screens/metrics.txt || true
             test ! -f e2e-failed.txt
 
       - name: Сводка S-сценариев

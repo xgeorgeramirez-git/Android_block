@@ -48,7 +48,7 @@ class S2BlockTest {
         val shown = Device.waitUntil(5_000) { BlockOverlay.visible }
         val ms = BlockAccessibilityService.lastBlockAt - start
         Log.i("S2", "NFR-1: блокировка за $ms мс")
-        println("NFR-1: блокировка за $ms мс")
+        Device.metric("NFR-1: блокировка за $ms мс")
         Device.screenshot("s02-blocked")
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", shown)
         assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)

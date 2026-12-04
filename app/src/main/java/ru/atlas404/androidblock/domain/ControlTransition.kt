@@ -8,5 +8,9 @@ enum class Transition { NONE, TURNED_OFF, TURNED_ON }
  */
 object ControlTransition {
     /** [previous] null — состояние ещё ни разу не записывалось. */
-    fun of(previous: Boolean?, current: Boolean): Transition = TODO()
+    fun of(previous: Boolean?, current: Boolean): Transition = when {
+        previous == current -> Transition.NONE
+        current -> Transition.TURNED_ON
+        else -> Transition.TURNED_OFF
+    }
 }

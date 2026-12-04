@@ -31,6 +31,24 @@ object Device {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         shell("input keyevent 82")
+        dismissSystemDialogs()
+    }
+
+    /** Эмулятор в CI иногда показывает «… isn't responding» — это окружение, не программа (урок AB-7). */
+    fun dismissSystemDialogs() {
+        repeat(3) {
+            val wait = ui.findObject(By.text("Wait")) ?: ui.findObject(By.text("Close app"))
+            if (wait == null || ui.findObject(By.textContains("isn't responding")) == null) return
+            wait.click()
+            Thread.sleep(500)
+        }
+    }
+
+    /** Замер в файл — CI печатает его в лог (скриншоты из CI недоступны). */
+    fun metric(line: String) {
+        val f = java.io.File(context.getExternalFilesDir(null), "screens/metrics.txt")
+        f.parentFile?.mkdirs()
+        f.appendText(line + "\n")
     }
 
     fun launchOwnApp() {
@@ -67,6 +85,7 @@ object Device {
     }
 
     fun click(text: String) {
+        dismissSystemDialogs()
         val o = ui.wait(Until.findObject(By.text(text)), 5_000) ?: error("нет кнопки «$text»: ${describeScreen()}")
         o.click()
     }
