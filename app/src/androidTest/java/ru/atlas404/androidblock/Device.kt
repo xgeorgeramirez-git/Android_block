@@ -100,7 +100,9 @@ object Device {
 
     fun click(text: String) = retryStale("кнопка «$text»") {
         dismissSystemDialogs()
-        val o = ui.wait(Until.findObject(By.text(text)), 5_000) ?: error("нет кнопки «$text»: ${describeScreen()}")
+        val o = ui.wait(Until.findObject(By.text(text)), 10_000)
+            ?: ui.findObject(By.clickable(true).hasDescendant(By.text(text)))
+            ?: error("нет кнопки «$text»: ${describeScreen()}")
         o.click()
         ui.waitForIdle()
     }
