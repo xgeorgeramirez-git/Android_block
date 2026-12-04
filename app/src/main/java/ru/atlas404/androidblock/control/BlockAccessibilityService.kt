@@ -97,7 +97,7 @@ class BlockAccessibilityService : AccessibilityService() {
                     if (overlay.isShown) overlay.hide()
                     continue
                 }
-                if (!overlay.isShown && checkGuard(pkg, null)) continue
+                if (!overlay.isShown && checkGuard(pkg, null, settle = false)) continue
                 if (BlockDecision.decide(pkg, blocked, snapshot().protected) is Decision.Block && !overlay.isShown) {
                     ru.atlas404.androidblock.DebugLog.i("опрос нашёл запрещённое: $pkg")
                     block(pkg)
@@ -154,7 +154,26 @@ class BlockAccessibilityService : AccessibilityService() {
      * R13: Настройки / «Безопасность» / установщик — по PIN, кроме разрешённых разделов.
      * true — экран закрыт окном «Нужен PIN родителя».
      */
-    private fun checkGuard(pkg: String, eventTitle: String?): Boolean {
+    private var guardJob: Job? = null
+
+    /**
+     * Событие смены окна приходит, когда на экране ещё заставка запуска («Application icon»), — раздела нет.
+     * Решаем через [GUARD_SETTLE_MS], когда раздел открылся (AB-21). Опрос раз в 1,5 с решает сразу.
+     */
+    private fun checkGuard(pkg: String, eventTitle: String?, settle: Boolean = true): Boolean {
+        val sg = ru.atlas404.androidblock.domain.SettingsGuard
+        if (pkg !in sg.GUARDED_PACKAGES && pkg !in sg.INSTALLER_PACKAGES) return false
+        if (!setupDone) return false
+        if (!settle) return evaluateGuard(pkg, eventTitle)
+        guardJob?.cancel()
+        guardJob = scope.launch {
+            delay(GUARD_SETTLE_MS)
+            if (!ParentModeRepo.isActive(this@BlockAccessibilityService)) evaluateGuard(pkg, eventTitle)
+        }
+        return true
+    }
+
+    private fun evaluateGuard(pkg: String, eventTitle: String?): Boolean {
         // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
         // (S8 поймал «Home» вместо «Звук» — AB-20)
         val (winTitle, texts) = windowTextsFor(pkg)
@@ -343,6 +362,7 @@ class BlockAccessibilityService : AccessibilityService() {
     companion object {
         private const val QUIET_MS = 2_500L
         private const val POLL_MS = 1_500L
+        private const val GUARD_SETTLE_MS = 700L
         private const val STUCK_CHECK_MS = 1_500L
 
         /** Для S-сценариев: служба подключена в этом процессе. */
