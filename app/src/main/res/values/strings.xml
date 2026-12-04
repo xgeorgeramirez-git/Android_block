@@ -53,6 +53,14 @@
     <string name="perm_i_did">Я сделала</string>
     <string name="perm_ok">Включено</string>
     <string name="perm_missing">Не включено</string>
+    <string name="perm_optional">Необязательно</string>
+    <string name="status_title">Состояние контроля</string>
+    <string name="status_a11y_off">✗ «Контроль приложений» выключен в настройках телефона</string>
+    <string name="status_a11y_not_running">✗ Включён в настройках, но не запущен телефоном. Выключите и снова включите «Контроль приложений»</string>
+    <string name="status_a11y_ok">✓ Контроль работает с %1$s</string>
+    <string name="status_last_check">Последняя проверка экрана: %1$s</string>
+    <string name="status_fgs_ok">✓ Значок в шторке есть — телефон не должен выключать программу</string>
+    <string name="status_fgs_off">✗ Значка в шторке нет — телефон может «усыпить» программу</string>
 
     <!-- Вход -->
     <string name="pin_enter_title">Введите PIN</string>

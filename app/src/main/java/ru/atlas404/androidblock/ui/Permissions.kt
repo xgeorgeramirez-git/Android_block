@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -148,7 +149,7 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
             }
         }
         if (vendor == Vendor.XIAOMI) {
-            PermCard(stringResource(R.string.perm_pin_recents_title), stringResource(R.string.perm_pin_recents_body), s.recentsAck) {
+            PermCard(stringResource(R.string.perm_pin_recents_title), stringResource(R.string.perm_pin_recents_body), s.recentsAck, optional = true) {
                 OutlinedButton(onClick = { scope.launch { Graph.security.setAck("recents"); refresh() } }) {
                     Text(stringResource(R.string.perm_i_did))
                 }
@@ -158,21 +159,33 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
 }
 
 @Composable
-private fun PermCard(title: String, body: String, ok: Boolean, actions: @Composable () -> Unit) {
+private fun PermCard(title: String, body: String, ok: Boolean, optional: Boolean = false, actions: @Composable () -> Unit) {
+    val neutral = Color(0xFF6B6B73)
+    val badColor = if (optional) neutral else Color(0xFFB3261E)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                    when {
+                        ok -> Icons.Filled.CheckCircle
+                        optional -> Icons.Filled.Info
+                        else -> Icons.Filled.Warning
+                    },
                     contentDescription = null,
-                    tint = if (ok) Color(0xFF2E7D32) else Color(0xFFB3261E),
+                    tint = if (ok) Color(0xFF2E7D32) else badColor,
                 )
                 Column(Modifier.padding(start = 12.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        stringResource(if (ok) R.string.perm_ok else R.string.perm_missing),
+                        stringResource(
+                            when {
+                                ok -> R.string.perm_ok
+                                optional -> R.string.perm_optional
+                                else -> R.string.perm_missing
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (ok) Color(0xFF2E7D32) else Color(0xFFB3261E),
+                        color = if (ok) Color(0xFF2E7D32) else badColor,
                     )
                 }
             }

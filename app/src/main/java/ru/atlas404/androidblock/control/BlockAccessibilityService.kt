@@ -60,6 +60,35 @@ class BlockAccessibilityService : AccessibilityService() {
         Watchdog.rememberState(this, enabled = true)
         ControlService.start(this)
         connected = true
+        connectedAt = System.currentTimeMillis()
+        startPolling()
+    }
+
+    /**
+     * FB-2 (HyperOS): события смены окна могут приходить с задержкой — запрещённым приложением
+     * успевали пользоваться. Пока экран включён, раз в 1,5 с сами смотрим, какое окно активно.
+     */
+    private fun startPolling() {
+        scope.launch {
+            val power = getSystemService(android.os.PowerManager::class.java)
+            while (true) {
+                delay(POLL_MS)
+                if (!power.isInteractive || SystemClock.elapsedRealtime() < quietUntil) continue
+                val pkg = activeAppPackage() ?: continue
+                lastPollAt = System.currentTimeMillis()
+                if (pkg == packageName) continue
+                if (BlockDecision.decide(pkg, blocked, snapshot().protected) is Decision.Block && !overlay.isShown) {
+                    ru.atlas404.androidblock.DebugLog.i("опрос нашёл запрещённое: $pkg")
+                    block(pkg)
+                }
+            }
+        }
+    }
+
+    private fun activeAppPackage(): String? {
+        val list = runCatching { windows }.getOrNull() ?: return null
+        val w = list.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) } ?: return null
+        return runCatching { w.root?.packageName?.toString() }.getOrNull()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -202,6 +231,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val QUIET_MS = 2_500L
+        private const val POLL_MS = 1_500L
         private const val STUCK_CHECK_MS = 1_500L
 
         /** Для S-сценариев: служба подключена в этом процессе. */
@@ -209,6 +239,12 @@ class BlockAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile var lastBlockAt = 0L
+            private set
+
+        /** Для строки состояния в «Настройках»: когда служба подключилась и когда последний раз смотрела на экран. */
+        @Volatile var connectedAt = 0L
+            private set
+        @Volatile var lastPollAt = 0L
             private set
     }
 }

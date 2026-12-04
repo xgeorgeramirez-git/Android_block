@@ -38,7 +38,8 @@ object Notifications {
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_STATUS, context.getString(R.string.channel_status), NotificationManager.IMPORTANCE_MIN),
+            // LOW, а не MIN: значок в строке состояния — HyperOS реже «замораживает» такой процесс (FB-2)
+            NotificationChannel(CHANNEL_STATUS, context.getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW),
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERT, context.getString(R.string.channel_alert), NotificationManager.IMPORTANCE_HIGH),
@@ -57,7 +58,7 @@ object Notifications {
             .setContentTitle(context.getString(R.string.notif_status_title))
             .setContentIntent(openApp(context))
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
     fun showControlOff(context: Context) {
@@ -87,10 +88,21 @@ class ControlService : Service() {
         // Без stopSelf при сбое: остановка службы, запущенной через startForegroundService,
         // без startForeground роняет процесс вместе со спецвозможностью (ревью M1)
         runCatching { ServiceCompat.startForeground(this, Notifications.ID_STATUS, Notifications.status(this), type) }
+            .onSuccess { running = true }
+            .onFailure { ru.atlas404.androidblock.DebugLog.i("startForeground не удался: $it") }
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
+        /** Для строки состояния: постоянная служба сейчас работает. */
+        @Volatile var running = false
+            private set
+
         /** Запуск из фона может быть запрещён системой — тогда тихо пропускаем, сторож проверит позже. */
         fun start(context: Context) {
             runCatching { context.startForegroundService(Intent(context, ControlService::class.java)) }

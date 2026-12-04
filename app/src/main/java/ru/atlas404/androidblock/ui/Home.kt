@@ -184,6 +184,36 @@ private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? {
     }?.also { iconCache.put(pkg, it) }
 }
 
+/** FB-2: видно, работает ли контроль прямо сейчас (обновляется раз в секунду). */
+@Composable
+private fun ControlStatus() {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1_000); tick++ } }
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    val enabled = remember(tick) { A11y.isEnabled(context) }
+    val svc = ru.atlas404.androidblock.control.BlockAccessibilityService
+    val lines = buildList {
+        add(
+            when {
+                !enabled -> stringResource(R.string.status_a11y_off)
+                !svc.connected -> stringResource(R.string.status_a11y_not_running)
+                else -> stringResource(R.string.status_a11y_ok, fmt.format(java.util.Date(svc.connectedAt)))
+            },
+        )
+        if (svc.connected && svc.lastPollAt > 0) add(stringResource(R.string.status_last_check, fmt.format(java.util.Date(svc.lastPollAt))))
+        add(stringResource(if (ru.atlas404.androidblock.control.ControlService.running) R.string.status_fgs_ok else R.string.status_fgs_off))
+    }
+    val good = enabled && svc.connected
+    Column(
+        Modifier.fillMaxWidth().background(if (good) Color(0xFFE8F5E9) else Color(0xFFFDECEA)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleSmall)
+        lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
 @Composable
 private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
     val context = LocalContext.current
@@ -210,6 +240,7 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
                 },
             )
         } else {
+            ControlStatus()
             if (done) Text(stringResource(R.string.settings_pin_changed), color = Color(0xFF2E7D32))
             OutlinedButton(onClick = { changing = true; done = false }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_change_pin))
