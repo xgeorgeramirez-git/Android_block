@@ -4,16 +4,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.graphics.drawable.Drawable
+import android.os.Process
+import android.os.UserManager
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
+import ru.atlas404.androidblock.domain.AppListMerge
+import ru.atlas404.androidblock.domain.AppPlace
+import ru.atlas404.androidblock.domain.ProfileEntry
 import ru.atlas404.androidblock.domain.ProtectedApps
 
-/** Установленное приложение с иконкой на рабочем столе. */
-data class LaunchableApp(val packageName: String, val label: String)
+/** Установленное приложение с иконкой на рабочем столе (в обычной части и/или в рабочем пространстве). */
+data class LaunchableApp(val packageName: String, val label: String, val place: AppPlace = AppPlace.PERSONAL)
 
 /** Сведения о пакетах телефона (нужен QUERY_ALL_PACKAGES — Android 11+). */
 object SystemPackages {
@@ -71,22 +79,50 @@ object SystemPackages {
 
     fun protectedSet(context: Context): Set<String> = snapshot(context).protected
 
-    /** Приложения с иконкой на рабочем столе, кроме самой программы, по алфавиту. */
+    /**
+     * Приложения с иконкой на рабочем столе во всех профилях (FB-5: рабочее пространство с портфелем),
+     * кроме самой программы, по алфавиту. Запасной путь — только обычная часть.
+     */
     fun launchableApps(context: Context): List<LaunchableApp> {
+        val entries = runCatching { profileEntries(context) }.getOrNull()
+            ?: personalEntries(context)
+        return AppListMerge.merge(entries, context.packageName).map { LaunchableApp(it.packageName, it.label, it.place) }
+    }
+
+    private fun profileEntries(context: Context): List<ProfileEntry> {
+        val la = context.getSystemService(LauncherApps::class.java)
+        val um = context.getSystemService(UserManager::class.java)
+        val me = Process.myUserHandle()
+        return um.userProfiles.flatMap { user ->
+            la.getActivityList(null, user).map { ProfileEntry(it.applicationInfo.packageName, it.label.toString(), work = user != me) }
+        }
+    }
+
+    private fun personalEntries(context: Context): List<ProfileEntry> {
         val pm = context.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(main, PackageManager.MATCH_ALL)
-            .map { it.activityInfo.packageName }
-            .distinct()
-            .filter { it != context.packageName }
-            .map { LaunchableApp(it, label(context, it)) }
-            .sortedBy { it.label.lowercase() }
+            .map { it.activityInfo.packageName }.distinct()
+            .map { ProfileEntry(it, label(context, it), work = false) }
     }
 
+    /** Название: из обычной части, иначе из рабочего пространства (приложение может быть только там). */
     fun label(context: Context, packageName: String): String = runCatching {
         val pm = context.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-    }.getOrDefault(packageName)
+    }.getOrNull() ?: profileActivity(context, packageName)?.label?.toString() ?: packageName
+
+    /** Иконка приложения из любого профиля (для рабочего — со значком портфеля). */
+    fun icon(context: Context, packageName: String): Drawable? =
+        runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+            ?: profileActivity(context, packageName)?.let { runCatching { it.getBadgedIcon(0) }.getOrNull() }
+
+    private fun profileActivity(context: Context, packageName: String): LauncherActivityInfo? = runCatching {
+        val la = context.getSystemService(LauncherApps::class.java)
+        context.getSystemService(UserManager::class.java).userProfiles.firstNotNullOfOrNull { user ->
+            la.getActivityList(packageName, user).firstOrNull()
+        }
+    }.getOrNull()
 }
 
 /** Включена ли наша спецвозможность. */

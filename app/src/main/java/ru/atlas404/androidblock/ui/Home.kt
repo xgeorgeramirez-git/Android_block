@@ -164,7 +164,16 @@ private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, o
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) } ?: Spacer(Modifier.size(40.dp))
-        Text(app.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(app.label, style = MaterialTheme.typography.bodyLarge)
+            when (app.place) {
+                ru.atlas404.androidblock.domain.AppPlace.WORK ->
+                    Text(stringResource(R.string.apps_place_work), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                ru.atlas404.androidblock.domain.AppPlace.BOTH ->
+                    Text(stringResource(R.string.apps_place_both), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                ru.atlas404.androidblock.domain.AppPlace.PERSONAL -> Unit
+            }
+        }
         if (isProtected) {
             Text(stringResource(R.string.apps_protected), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         } else {
@@ -182,7 +191,7 @@ private val iconCache = android.util.LruCache<String, ImageBitmap>(200)
 private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? {
     iconCache.get(pkg)?.let { return it }
     return withContext(Dispatchers.IO) {
-        runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+        runCatching { ru.atlas404.androidblock.control.SystemPackages.icon(context, pkg)?.toBitmap(96, 96)?.asImageBitmap() }.getOrNull()
     }?.also { iconCache.put(pkg, it) }
 }
 
