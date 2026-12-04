@@ -40,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -155,7 +154,8 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
 @Composable
 private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, onToggle: (Boolean) -> Unit) {
     val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, app.packageName) { value = loadIcon(context, app.packageName) }
+    var icon by remember(app.packageName) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(app.packageName) { icon = loadIcon(context, app.packageName) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

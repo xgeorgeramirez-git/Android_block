@@ -46,9 +46,7 @@ object Device {
 
     /** Замер в файл — CI печатает его в лог (скриншоты из CI недоступны). */
     fun metric(line: String) {
-        val f = java.io.File(context.getExternalFilesDir(null), "screens/metrics.txt")
-        f.parentFile?.mkdirs()
-        f.appendText(line + "\n")
+        android.util.Log.i("ABMETRIC", line)
     }
 
     fun launchOwnApp() {
@@ -78,16 +76,33 @@ object Device {
         return cond()
     }
 
-    fun typeInto(index: Int, text: String) {
-        val fields = ui.wait(Until.findObjects(By.clazz("android.widget.EditText")), 5_000)
-            ?: error("нет полей ввода: ${describeScreen()}")
-        fields[index].text = text
+    /** Compose перерисовывает узлы — при StaleObjectException ищем элемент заново. */
+    private fun <T> retryStale(what: String, block: () -> T): T {
+        var last: Throwable? = null
+        repeat(5) {
+            try {
+                return block()
+            } catch (e: androidx.test.uiautomator.StaleObjectException) {
+                last = e
+                Thread.sleep(300)
+            }
+        }
+        throw IllegalStateException("$what: элемент всё время перерисовывается; ${describeScreen()}", last)
     }
 
-    fun click(text: String) {
+    fun typeInto(index: Int, text: String) = retryStale("поле $index") {
+        ui.wait(Until.hasObject(By.clazz("android.widget.EditText")), 5_000)
+        val fields = ui.findObjects(By.clazz("android.widget.EditText"))
+        if (fields.size <= index) error("нет поля ввода $index: ${describeScreen()}")
+        fields[index].text = text
+        ui.waitForIdle()
+    }
+
+    fun click(text: String) = retryStale("кнопка «$text»") {
         dismissSystemDialogs()
         val o = ui.wait(Until.findObject(By.text(text)), 5_000) ?: error("нет кнопки «$text»: ${describeScreen()}")
         o.click()
+        ui.waitForIdle()
     }
 
     fun enableA11y(enable: Boolean) {

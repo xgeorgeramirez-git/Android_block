@@ -179,8 +179,7 @@ jobs:
             adb shell settings put global hide_error_dialogs 1 || true
             sleep 20
             ./gradlew --no-daemon connectedDebugAndroidTest || (echo FAILED > e2e-failed.txt)
-            adb pull /sdcard/Android/data/ru.atlas404.androidblock/files/screens screens || true
-            cat screens/metrics.txt || true
+            adb logcat -d -s ABMETRIC:I || true
             test ! -f e2e-failed.txt
 
       - name: Сводка S-сценариев
