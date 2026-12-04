@@ -35,7 +35,7 @@
 
 ## Сборка
 
-Только GitHub Actions на машинах GitHub (`.github/workflows/build.yml`): unit-тесты → сборка → проверка разрешений APK → артефакт; на тег `v*` — релиз.
+Только GitHub Actions на машинах GitHub (`.github/workflows/build.yml`): unit-тесты → сборка → проверка разрешений APK → артефакт. Релиз выпускается сам, когда на main повышен `versionName` в `app/build.gradle.kts`.
 
 ## Структура
 
