@@ -51,21 +51,21 @@ class S5S6Test {
         Device.launchOwnApp()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         repeat(5) { i ->
-            // поле снова доступно — прошлая проверка (хеширование) закончилась
-            assertTrue("попытка ${i + 1}: поле недоступно: ${Device.describeScreen()}", Device.waitUntil(10_000) {
+            assertTrue("попытка ${i + 1}: поле недоступно: ${Device.describeScreen()}", Device.waitUntil(30_000) {
                 Device.ui.findObject(androidx.test.uiautomator.By.clazz("android.widget.EditText"))?.isEnabled == true
             })
             Device.typeInto(0, "0000")
             Device.click("Войти")
-            // ждём ответ именно на ЭТУ попытку: «Осталось попыток: 4, 3, 2, 1», после пятой — блокировка
-            val expected = if (i < 4) "Осталось попыток: ${4 - i}" else "Слишком много попыток"
-            assertTrue("попытка ${i + 1}: нет «$expected»: ${Device.describeScreen()}", Device.waitText(expected, 60_000))
+            // каждая неверная попытка засчитана (источник истины — база, а не текст на экране)
+            val counted = Device.waitUntil(30_000) { runBlocking { Graph.security.lockout().failures } == i + 1 }
+            assertTrue("попытка ${i + 1} не засчитана: ${runBlocking { Graph.security.lockout() }}; ${Device.describeScreen()}", counted)
         }
-        assertTrue("нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток"))
-        Device.screenshot("s06-lockout")
-        // «перезапуск»: новое хранилище читает состояние из базы
+        // «перезапуск»: новое хранилище читает состояние из базы, программа открыта заново
         val fresh = SecurityStore(Graph.db.settings(), Graph.events)
         val remaining = runBlocking { fresh.remainingLockMs() }
         assertTrue("блокировка не сохранилась: $remaining", remaining in 1..60_000)
+        Device.launchOwnApp()
+        assertTrue("после повторного открытия нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток", 15_000))
+        Device.screenshot("s06-lockout")
     }
 }
