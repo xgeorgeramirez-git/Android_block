@@ -143,12 +143,19 @@ class BlockAccessibilityService : AccessibilityService() {
         // Только если у звонилки/SMS действительно активное окно на экране: системные службы связи
         // шлют события и без окна — иначе окно блокировки пропадало бы само (найдено S2)
         if (overlay.isShown && pkg in snap.comms && hasActiveAppWindow(pkg)) {
+            ru.atlas404.androidblock.DebugLog.i("окно уступает связи: $pkg")
             ru.atlas404.androidblock.DebugLog.i("окно блокировки убрано: вперёд вышел $pkg")
             overlay.hide()
             return
         }
         // Новый запуск блокируется всегда, даже в паузе после кнопки (ревью M1, N1)
-        if (BlockDecision.decide(pkg, blocked, snap.protected) is Decision.Block) block(pkg, newLaunch = true)
+        val decision = BlockDecision.decide(pkg, blocked, snap.protected)
+        if (pkg in blocked) {
+            ru.atlas404.androidblock.DebugLog.i(
+                "событие $pkg: $decision, защищён=${pkg in snap.protected}, связь=${pkg in snap.comms}, окно=${overlay.isShown}, остановка=$stopTarget",
+            )
+        }
+        if (decision is Decision.Block) block(pkg, newLaunch = true)
     }
 
     /** Плавающие окна, разделённый экран, «картинка в картинке»: проверяем все окна приложений. */
@@ -280,6 +287,7 @@ class BlockAccessibilityService : AccessibilityService() {
      */
     private fun block(pkg: String, newLaunch: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
+        ru.atlas404.androidblock.DebugLog.i("block $pkg newLaunch=$newLaunch пауза=${guard(pkg).isPaused(now)}")
         if (guard(pkg).isPaused(now)) {
             // Пауза только окна блокировки над застрявшим окном; новый запуск на весь экран всё равно уводим на рабочий стол
             if (newLaunch) performGlobalAction(GLOBAL_ACTION_HOME)
