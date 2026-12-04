@@ -55,9 +55,15 @@ class S5S6Test {
                 Device.ui.findObject(androidx.test.uiautomator.By.clazz("android.widget.EditText"))?.isEnabled == true
             })
             Device.typeInto(0, "0000")
-            Device.click("Войти")
-            // каждая неверная попытка засчитана (источник истины — база, а не текст на экране)
-            val counted = Device.waitUntil(30_000) { runBlocking { Graph.security.lockout().failures } == i + 1 }
+            // Кнопка становится активной кадром позже ввода — нажатие в тот же миг теряется (урок AB-18):
+            // повторяем нажатие, пока попытка не засчитана (лишнее нажатие безвредно: поле очищено, кнопка неактивна)
+            var counted = false
+            repeat(4) {
+                if (counted) return@repeat
+                Device.click("Войти")
+                counted = Device.waitUntil(8_000) { runBlocking { Graph.security.lockout().failures } >= i + 1 }
+            }
+            counted = counted && runBlocking { Graph.security.lockout().failures } == i + 1
             assertTrue("попытка ${i + 1} не засчитана: ${runBlocking { Graph.security.lockout() }}; ${Device.describeScreen()}", counted)
         }
         // «перезапуск»: новое хранилище читает состояние из базы, программа открыта заново
