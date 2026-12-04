@@ -47,9 +47,9 @@ class S5S6Test {
             })
             Device.typeInto(0, "0000")
             Device.click("Войти")
-            Device.waitUntil(10_000) { Device.ui.findObject(androidx.test.uiautomator.By.textContains("Неверный PIN")) != null ||
-                Device.ui.findObject(androidx.test.uiautomator.By.textContains("Слишком много")) != null }
-            Thread.sleep(300)
+            // ждём ответ именно на ЭТУ попытку: «Осталось попыток: 4, 3, 2, 1», после пятой — блокировка
+            val expected = if (i < 4) "Осталось попыток: ${4 - i}" else "Слишком много попыток"
+            assertTrue("попытка ${i + 1}: нет «$expected»: ${Device.describeScreen()}", Device.waitText(expected, 15_000))
         }
         assertTrue("нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток"))
         Device.screenshot("s06-lockout")
