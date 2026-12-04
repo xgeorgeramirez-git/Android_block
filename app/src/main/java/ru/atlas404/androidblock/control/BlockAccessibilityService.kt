@@ -351,6 +351,9 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun stopping() = stopTarget != null
 
     private fun forceStopViaSettings(pkg: String) {
+        // FB-7 выключено до выяснения: на эмуляторе после автоматической остановки приложение переставало
+        // запускаться (S2 rapidRelaunches), а кнопка на Android 14 — блок «значок+подпись». Ruling в plans/2026-12-04-FB1.md.
+        if (!FORCE_STOP_ENABLED) return
         val now = SystemClock.elapsedRealtime()
         if (stopTarget != null) return
         if (lastStopAt[pkg]?.let { now - it < STOP_REPEAT_MS } == true) return
@@ -507,6 +510,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val POLL_MS = 1_500L
         private const val GUARD_SETTLE_MS = 700L
         private const val STOP_TIMEOUT_MS = 10_000L
+        private const val FORCE_STOP_ENABLED = false
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
 
