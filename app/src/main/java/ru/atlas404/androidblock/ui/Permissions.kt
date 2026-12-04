@@ -61,6 +61,7 @@ fun vendor(): Vendor {
 /** Снимок разрешений — перечитывается при каждом возврате в программу. */
 data class PermState(
     val a11y: Boolean,
+    val admin: Boolean,
     val notifications: Boolean,
     val battery: Boolean,
     val autostartAck: Boolean,
@@ -71,7 +72,7 @@ fun readPermState(context: Context, autostartAck: Boolean, recentsAck: Boolean):
     val notif = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    return PermState(A11y.isEnabled(context), notif, battery, autostartAck, recentsAck)
+    return PermState(A11y.isEnabled(context), ru.atlas404.androidblock.control.AdminReceiver.isActive(context), notif, battery, autostartAck, recentsAck)
 }
 
 private fun Context.safeStart(intent: Intent, fallback: Intent? = null) {
@@ -114,6 +115,12 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
             OutlinedButton(onClick = { onLeave(); context.safeStart(appDetailsIntent(context)) }) {
                 Text(stringResource(R.string.perm_a11y_details))
             }
+        }
+        PermCard(stringResource(R.string.perm_admin_title), stringResource(R.string.perm_admin_body), s.admin) {
+            Button(onClick = {
+                onLeave()
+                context.safeStart(ru.atlas404.androidblock.control.AdminReceiver.requestIntent(context))
+            }) { Text(stringResource(R.string.perm_allow)) }
         }
         PermCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body), s.notifications) {
             Button(onClick = {

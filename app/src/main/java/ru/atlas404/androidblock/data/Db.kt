@@ -61,6 +61,7 @@ object EventType {
     const val PARENT_MODE = "PARENT_MODE"
     const val SETTINGS_GUARD = "SETTINGS_GUARD"
     const val KILL = "KILL"
+    const val ADMIN = "ADMIN"
 }
 
 @Dao

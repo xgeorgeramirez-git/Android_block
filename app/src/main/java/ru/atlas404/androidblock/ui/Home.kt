@@ -72,7 +72,9 @@ fun HomeScreen(vm: AppViewModel) {
     var journal by remember { mutableStateOf(false) }
     var controlOn by remember { mutableStateOf(true) }
     val snackbar = remember { SnackbarHostState() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controlOn = A11y.isEnabled(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        controlOn = A11y.isEnabled(context) && ru.atlas404.androidblock.control.AdminReceiver.isActive(context)
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -100,7 +102,7 @@ fun HomeScreen(vm: AppViewModel) {
                 journal -> JournalScreen(onBack = { journal = false })
                 fixing -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Title(stringResource(R.string.wizard_perm_title))
-                    PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y })
+                    PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y && it.admin })
                     Button(onClick = { fixing = false }) { Text(stringResource(R.string.wizard_done)) }
                 }
                 tab == 0 -> AppsTab(vm, snackbar)
@@ -235,6 +237,7 @@ private fun ControlStatus() {
         )
         if (svc.connected && svc.lastPollAt > 0) add(stringResource(R.string.status_last_check, fmt.format(java.util.Date(svc.lastPollAt))))
         add(stringResource(if (ru.atlas404.androidblock.control.ControlService.running) R.string.status_fgs_ok else R.string.status_fgs_off))
+        add(stringResource(if (remember(tick) { ru.atlas404.androidblock.control.AdminReceiver.isActive(context) }) R.string.status_admin_ok else R.string.status_admin_off))
     }
     val good = enabled && svc.connected
     Column(

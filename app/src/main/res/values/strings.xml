@@ -46,6 +46,12 @@
     <string name="perm_a11y_title">Контроль приложений</string>
     <string name="perm_a11y_body">Настройки → Спецвозможности → Android_block → включить.\n\nЕсли переключатель серый или система не даёт включить: нажмите «Сведения о приложении» → ⋮ (вверху справа) → «Разрешить ограниченные настройки», затем снова включите.</string>
     <string name="perm_a11y_details">Сведения о приложении</string>
+    <string name="perm_admin_title">Защита от удаления</string>
+    <string name="perm_admin_body">Нажмите «Разрешить» и затем «Активировать». После этого Android_block нельзя удалить, не сняв защиту в Настройках, а они закрыты PIN-ом.</string>
+    <string name="admin_explanation">Нужно, чтобы ребёнок не мог удалить программу родительского контроля.</string>
+    <string name="admin_disable_warning">Если снять защиту, ребёнок сможет удалить Android_block. Об этом будет запись в журнале.</string>
+    <string name="status_admin_ok">✓ Защита от удаления включена</string>
+    <string name="status_admin_off">✗ Защита от удаления выключена — программу можно удалить</string>
     <string name="perm_notif_title">Уведомления</string>
     <string name="perm_notif_body">Чтобы программа могла сообщить, если контроль выключится.</string>
     <string name="perm_battery_title">Батарея без ограничений</string>
