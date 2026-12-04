@@ -110,6 +110,7 @@
     <string name="tab_settings">Настройки</string>
     <string name="control_off_banner">Контроль не работает</string>
     <string name="control_off_fix">Исправить</string>
+    <string name="admin_off_banner">Защита от удаления выключена</string>
     <string name="apps_search">Поиск</string>
     <string name="apps_blocked">Запрещено</string>
     <string name="apps_protected">Нельзя запретить</string>

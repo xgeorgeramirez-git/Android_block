@@ -42,6 +42,25 @@ class SettingsGuardTest {
         SettingsGuard.decide(ScreenInfo("com.android.settings", null, listOf("Application icon", "Date & time")), true, false),
     )
 
+    // FB-11 (HyperOS): экран разблокировки «Защиты приложений» не закрываем, а сами настройки защиты — закрываем
+    @Test fun hyperOsAppLockPromptIsOpen() = assertEquals(
+        GuardDecision.ALLOW,
+        SettingsGuard.decide(ScreenInfo("com.miui.securitycenter", "Защита приложений", className = "com.miui.applicationlock.ConfirmAccessControl"), true, false),
+    )
+    @Test fun appLockSettingsPageNeedsPin() = assertEquals(
+        GuardDecision.REQUIRE_PIN,
+        SettingsGuard.decide(ScreenInfo("com.miui.securitycenter", "Защита приложений", className = "com.miui.securityscan.MainActivity"), true, false),
+    )
+    @Test fun hyperOsSectionNames() = listOf("Экран и яркость", "Обои и персонализация", "Темы", "Рабочий стол", "Уведомления и строка состояния")
+        .forEach { assertEquals(it, GuardDecision.ALLOW, d("com.android.settings", it)) }
+    @Test fun hyperOsBlockedSections() = listOf("Расширенные настройки", "Дата и время", "Спец. возможности", "Приложения", "Блокировка экрана", "Батарея")
+        .forEach { assertEquals(it, GuardDecision.REQUIRE_PIN, d("com.android.settings", it)) }
+    @Test fun splashOnlyDetected() {
+        assertEquals(true, SettingsGuard.isSplashOnly(ScreenInfo("com.android.settings", "Значок приложения", emptyList())))
+        assertEquals(true, SettingsGuard.isSplashOnly(ScreenInfo("com.android.settings", null, emptyList())))
+        assertEquals(false, SettingsGuard.isSplashOnly(ScreenInfo("com.android.settings", "Значок приложения", listOf("Настройки"))))
+    }
+
     @Test fun normalizeHandlesNbspAndHyphens() {
         // в Настройках встречаются неразрывный пробел и неразрывный дефис (Wi‑Fi)
         assertEquals("wi-fi", SettingsGuard.normalize("Wi‑Fi"))

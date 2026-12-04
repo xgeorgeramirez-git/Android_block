@@ -122,8 +122,10 @@ class BlockAccessibilityService : AccessibilityService() {
             )
         }
         when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                event.packageName?.toString()?.let { p -> event.className?.toString()?.let { lastClass[p] = it } }
                 onForeground(event.packageName?.toString(), event.text?.firstOrNull()?.toString())
+            }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkAllWindows(fromWindowsChanged = true)
         }
     }
@@ -156,6 +158,14 @@ class BlockAccessibilityService : AccessibilityService() {
      */
     private var guardJob: Job? = null
 
+    /** Последний класс окна по пакету (из TYPE_WINDOW_STATE_CHANGED) — для экрана разблокировки HyperOS. */
+    private val lastClass = HashMap<String, String>()
+
+    private fun screenFor(pkg: String, eventTitle: String?): ru.atlas404.androidblock.domain.ScreenInfo {
+        val (winTitle, texts) = windowTextsFor(pkg)
+        return ru.atlas404.androidblock.domain.ScreenInfo(pkg, winTitle ?: eventTitle, texts + listOfNotNull(eventTitle), lastClass[pkg])
+    }
+
     /**
      * Событие смены окна приходит, когда на экране ещё заставка запуска («Application icon»), — раздела нет.
      * Решаем через [GUARD_SETTLE_MS], когда раздел открылся (AB-21). Опрос раз в 1,5 с решает сразу.
@@ -169,6 +179,12 @@ class BlockAccessibilityService : AccessibilityService() {
         guardJob?.cancel()
         guardJob = scope.launch {
             delay(GUARD_SETTLE_MS)
+            // HyperOS открывает Настройки с анимацией дольше — пока на экране только заставка, ждём ещё (AB-21)
+            var tries = 0
+            while (tries < 3 && ru.atlas404.androidblock.domain.SettingsGuard.isSplashOnly(screenFor(pkg, null))) {
+                delay(GUARD_SETTLE_MS)
+                tries++
+            }
             if (!ParentModeRepo.isActive(this@BlockAccessibilityService)) evaluateGuard(pkg, eventTitle)
         }
         return true
@@ -178,32 +194,40 @@ class BlockAccessibilityService : AccessibilityService() {
         if (stopping()) return false
         // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
         // (S8 поймал «Home» вместо «Звук» — AB-20)
-        val (winTitle, texts) = windowTextsFor(pkg)
-        val title = winTitle ?: eventTitle
+        val screen = screenFor(pkg, eventTitle)
+        val title = screen.title
+        val texts = screen.topTexts
         val d = ru.atlas404.androidblock.domain.SettingsGuard.decide(
-            ru.atlas404.androidblock.domain.ScreenInfo(pkg, title, texts + listOfNotNull(eventTitle)),
+            screen,
             setupDone = setupDone,
             parentModeActive = false,
         )
         if (d == ru.atlas404.androidblock.domain.GuardDecision.ALLOW) return false
         ru.atlas404.androidblock.DebugLog.i("Настройки по PIN: $pkg «$title» $texts")
         if (!overlay.isShown) {
-            scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}»") }
+            scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}» ${screen.className ?: ""} ${texts.take(6)}") }
         }
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.showGuard()
         return true
     }
 
-    /** Заголовок окна приложения [pkg] и надписи верхней четверти этого окна (AB-20). */
+    /**
+     * Заголовок окна приложения [pkg] и надписи верхней четверти этого окна (AB-20).
+     * Сначала активное окно этого пакета (у Настроек HyperOS под разделом может лежать окно главного экрана),
+     * затем любое его окно, затем rootInActiveWindow, если он этого пакета.
+     */
     private fun windowTextsFor(pkg: String): Pair<String?, List<String>> {
-        val list = runCatching { windows }.getOrNull() ?: return null to emptyList()
+        val list = runCatching { windows }.getOrNull().orEmpty()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.isActive || it.isFocused }
         for (w in list) {
-            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             val root = runCatching { w.root }.getOrNull() ?: continue
             if (root.packageName?.toString() != pkg) continue
             return w.title?.toString()?.takeIf { it.isNotBlank() } to topTexts(root)
         }
+        val active = runCatching { rootInActiveWindow }.getOrNull()
+        if (active?.packageName?.toString() == pkg) return null to topTexts(active)
         return null to emptyList()
     }
 
@@ -324,6 +348,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (lastStopAt[pkg]?.let { now - it < STOP_REPEAT_MS } == true) return
         lastStopAt[pkg] = now
         stopTarget = pkg
+        stopInProgress = true
         stopStage = 1
         stopClickedBounds = null
         scope.launch {
@@ -379,6 +404,7 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun finishStop(pkg: String, result: String) {
         if (stopTarget != pkg) return
         stopTarget = null
+        stopInProgress = false
         performGlobalAction(GLOBAL_ACTION_HOME)
         ru.atlas404.androidblock.Diagnostics.log(EventType.FORCE_STOP, "$pkg: $result")
     }
@@ -474,6 +500,10 @@ class BlockAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile var lastBlockAt = 0L
+            private set
+
+        /** Для S-сценариев: идёт автоматическое «Остановить». */
+        @Volatile var stopInProgress = false
             private set
 
         /** Для строки состояния в «Настройках»: когда служба подключилась и когда последний раз смотрела на экран. */

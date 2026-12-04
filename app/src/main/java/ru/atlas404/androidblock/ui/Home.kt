@@ -71,9 +71,11 @@ fun HomeScreen(vm: AppViewModel) {
     var fixing by remember { mutableStateOf(false) }
     var journal by remember { mutableStateOf(false) }
     var controlOn by remember { mutableStateOf(true) }
+    var adminOn by remember { mutableStateOf(true) }
     val snackbar = remember { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        controlOn = A11y.isEnabled(context) && ru.atlas404.androidblock.control.AdminReceiver.isActive(context)
+        controlOn = A11y.isEnabled(context)
+        adminOn = ru.atlas404.androidblock.control.AdminReceiver.isActive(context)
     }
 
     Scaffold(
@@ -89,12 +91,16 @@ fun HomeScreen(vm: AppViewModel) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             ParentModeBanner(vm)
-            if (!controlOn && !fixing) {
+            if ((!controlOn || !adminOn) && !fixing) {
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFFB3261E)).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.control_off_banner), color = Color.White, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(if (!controlOn) R.string.control_off_banner else R.string.admin_off_banner),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = { fixing = true }) { Text(stringResource(R.string.control_off_fix), color = Color.White) }
                 }
             }
@@ -102,7 +108,7 @@ fun HomeScreen(vm: AppViewModel) {
                 journal -> JournalScreen(onBack = { journal = false })
                 fixing -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Title(stringResource(R.string.wizard_perm_title))
-                    PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y && it.admin })
+                    PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y; adminOn = it.admin })
                     Button(onClick = { fixing = false }) { Text(stringResource(R.string.wizard_done)) }
                 }
                 tab == 0 -> AppsTab(vm, snackbar)

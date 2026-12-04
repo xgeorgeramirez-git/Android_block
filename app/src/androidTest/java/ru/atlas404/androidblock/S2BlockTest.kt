@@ -76,6 +76,9 @@ class S2BlockTest {
     /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */
     @Test
     fun rapidRelaunchesAreAllBlocked() {
+        // предыдущий сценарий мог запустить автоматическое «Остановить» — дождаться его конца и задержки после «Домой»
+        Device.waitUntil(15_000) { !BlockAccessibilityService.stopInProgress }
+        Thread.sleep(6_000)
         TestState.block(contacts)
         Thread.sleep(500)
         val launch = Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

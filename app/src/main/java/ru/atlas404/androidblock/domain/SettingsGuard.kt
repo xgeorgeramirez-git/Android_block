@@ -6,7 +6,13 @@ enum class GuardDecision { ALLOW, REQUIRE_PIN }
  * Что на экране: пакет, заголовок окна и надписи верхней части экрана
  * (у разных прошивок название раздела бывает не первой надписью — AB-20).
  */
-data class ScreenInfo(val packageName: String?, val title: String?, val topTexts: List<String> = emptyList())
+data class ScreenInfo(
+    val packageName: String?,
+    val title: String?,
+    val topTexts: List<String> = emptyList(),
+    /** Класс окна из события (например com.miui.applicationlock.ConfirmAccessControl). */
+    val className: String? = null,
+)
 
 /**
  * R13: «Настройки» и «Безопасность» — только по PIN, кроме разделов персонализации.
@@ -31,7 +37,22 @@ object SettingsGuard {
         "экран", "дисплей", "яркость", "display", "display & brightness",
         "уведомления", "уведомления и строка состояния", "строка состояния", "notifications",
         "wi-fi", "wlan", "bluetooth",
+        // HyperOS 3 (журнал заказчика 04.12.2026)
+        "экран и яркость", "обои и персонализация", "темы", "рабочий стол",
     )
+
+    /**
+     * Экран разблокировки «Защиты приложений» HyperOS (отпечаток/пароль) — его показывает «Безопасность»
+     * перед открытием защищённого приложения. Закрывать его нельзя: иначе в Настройки не попасть совсем (FB-11).
+     */
+    val ALLOWED_CLASS_PARTS: Set<String> = setOf("confirmaccesscontrol", "applicationlock")
+
+    /** Надпись заставки запуска Android 12+ — значит, содержимого ещё нет (AB-21). */
+    val SPLASH_TEXTS: Set<String> = setOf("значок приложения", "application icon")
+
+    /** На экране только заставка или пусто — решать рано. */
+    fun isSplashOnly(screen: ScreenInfo): Boolean =
+        (listOf(screen.title) + screen.topTexts).mapNotNull(::normalize).all { it in SPLASH_TEXTS }
 
     fun normalize(title: String?): String? {
         if (title == null) return null
@@ -50,6 +71,8 @@ object SettingsGuard {
         if (!setupDone || parentModeActive) return GuardDecision.ALLOW
         if (pkg in INSTALLER_PACKAGES) return GuardDecision.REQUIRE_PIN
         if (pkg !in GUARDED_PACKAGES) return GuardDecision.ALLOW
+        val cls = screen.className?.lowercase()
+        if (cls != null && ALLOWED_CLASS_PARTS.any { it in cls }) return GuardDecision.ALLOW
         if (pkg != "com.android.settings") return GuardDecision.REQUIRE_PIN
         val candidates = (listOf(screen.title) + screen.topTexts).mapNotNull(::normalize)
         if (candidates.isEmpty()) return GuardDecision.REQUIRE_PIN
