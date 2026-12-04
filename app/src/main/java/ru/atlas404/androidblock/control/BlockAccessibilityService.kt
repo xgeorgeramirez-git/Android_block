@@ -77,7 +77,7 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         // Новый запуск блокируется всегда, даже в паузе после кнопки (ревью M1, N1)
-        if (BlockDecision.decide(pkg, blocked, snap.protected) is Decision.Block) block(pkg)
+        if (BlockDecision.decide(pkg, blocked, snap.protected) is Decision.Block) block(pkg, newLaunch = true)
     }
 
     /** Плавающие окна, разделённый экран, «картинка в картинке»: проверяем все окна приложений. */
@@ -105,12 +105,18 @@ class BlockAccessibilityService : AccessibilityService() {
 
     private var stuckCheck: Job? = null
 
-    private fun block(pkg: String) {
+    /**
+     * [newLaunch] — приложение заново вышло вперёд (TYPE_WINDOW_STATE_CHANGED). Новый запуск отменяет
+     * прежнюю проверку застревания: иначе она увидит окно НОВОГО запуска и примет его за застрявшее,
+     * и частые запуски снова включат паузу (найдено S2 rapidRelaunchesAreAllBlocked).
+     */
+    private fun block(pkg: String, newLaunch: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (loopGuard.isPaused(now)) return
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
+        if (newLaunch) stuckCheck?.cancel()
         // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
         if (stuckCheck?.isActive != true) {
             stuckCheck = scope.launch {
