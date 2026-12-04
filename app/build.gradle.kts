@@ -22,8 +22,8 @@ android {
         applicationId = "ru.atlas404.androidblock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.2.0"
+        versionCode = 9
+        versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
