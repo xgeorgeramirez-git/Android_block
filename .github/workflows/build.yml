@@ -48,6 +48,9 @@ jobs:
               sys.exit("::error::Ни одного теста не выполнено")
           PY
 
+      - name: Lint
+        run: ./gradlew --no-daemon lintRelease
+
       - name: Ключ подписи из секретов
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
@@ -101,6 +104,13 @@ jobs:
           ls -l out
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-release.html
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
         with:
           name: Android_block-apk
           path: out/*.apk
@@ -132,3 +142,64 @@ jobs:
           name: Android_block ${{ steps.rel.outputs.tag || github.ref_name }}
           files: out/*.apk
           prerelease: ${{ startsWith(steps.ver.outputs.version, '0.') }}
+
+  # Приёмка: S-сценарии на эмуляторе Android 14 (как у Meizu Lucky 08)
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: KVM для эмулятора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Сборка тестовых APK
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: S-сценарии на эмуляторе
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            ./gradlew --no-daemon connectedDebugAndroidTest || (echo FAILED > e2e-failed.txt)
+            adb pull /sdcard/Android/data/ru.atlas404.androidblock/files/screens screens || true
+            test ! -f e2e-failed.txt
+
+      - name: Сводка S-сценариев
+        if: always()
+        run: |
+          python3 - <<'PY2'
+          import glob, xml.etree.ElementTree as ET
+          t = f = 0
+          for p in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              r = ET.parse(p).getroot()
+              for tc in r.iter("testcase"):
+                  bad = tc.find("failure") is not None or tc.find("error") is not None
+                  t += 1; f += bad
+                  print(("FAIL " if bad else "PASS ") + tc.get("classname").split(".")[-1] + "." + tc.get("name"))
+          print(f"ИТОГО S: {t}, упало {f}")
+          PY2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screens-and-reports
+          path: |
+            screens/
+            app/build/reports/androidTests/
+          retention-days: 14
