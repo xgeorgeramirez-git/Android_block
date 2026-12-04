@@ -72,7 +72,10 @@ class BlockAccessibilityService : AccessibilityService() {
         if (pkg == null || pkg == packageName) return
         val snap = snapshot()
         // Звонок или SMS вышли вперёд — окно блокировки не должно их закрывать (AB-11)
-        if (overlay.isShown && pkg in snap.comms) {
+        // Только если у звонилки/SMS действительно активное окно на экране: системные службы связи
+        // шлют события и без окна — иначе окно блокировки пропадало бы само (найдено S2)
+        if (overlay.isShown && pkg in snap.comms && hasActiveAppWindow(pkg)) {
+            android.util.Log.i("ABMETRIC", "окно блокировки убрано: вперёд вышел $pkg")
             overlay.hide()
             return
         }
@@ -138,6 +141,14 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun windowsSummary(): String = runCatching {
         windows.joinToString { w -> "${w.type}:${runCatching { w.root?.packageName }.getOrNull()}:pip=${w.isInPictureInPictureMode}" }
     }.getOrDefault("?")
+
+    private fun hasActiveAppWindow(pkg: String): Boolean {
+        val list = runCatching { windows }.getOrNull() ?: return false
+        return list.any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive || w.isFocused) &&
+                runCatching { w.root?.packageName?.toString() }.getOrNull() == pkg
+        }
+    }
 
     private fun hasAppWindow(pkg: String): Boolean {
         val list = runCatching { windows }.getOrNull() ?: return false

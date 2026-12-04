@@ -40,10 +40,16 @@ class S5S6Test {
     fun pinLockoutSurvivesRestart() {
         Device.launchOwnApp()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
-        repeat(5) {
+        repeat(5) { i ->
+            // поле снова доступно — прошлая проверка (хеширование) закончилась
+            assertTrue("попытка ${i + 1}: поле недоступно: ${Device.describeScreen()}", Device.waitUntil(10_000) {
+                Device.ui.findObject(androidx.test.uiautomator.By.clazz("android.widget.EditText"))?.isEnabled == true
+            })
             Device.typeInto(0, "0000")
             Device.click("Войти")
-            Thread.sleep(1_500) // хеширование
+            Device.waitUntil(10_000) { Device.ui.findObject(androidx.test.uiautomator.By.textContains("Неверный PIN")) != null ||
+                Device.ui.findObject(androidx.test.uiautomator.By.textContains("Слишком много")) != null }
+            Thread.sleep(300)
         }
         assertTrue("нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток"))
         Device.screenshot("s06-lockout")

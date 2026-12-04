@@ -73,6 +73,7 @@ class BlockOverlay(private val service: AccessibilityService, private val onButt
 
     fun hide() {
         val view = root ?: return
+        android.util.Log.i("ABMETRIC", "окно блокировки скрыто", Throwable("кто скрыл").takeIf { android.util.Log.isLoggable("ABTRACE", android.util.Log.DEBUG) })
         runCatching { wm.removeView(view) }
         root = null
         title = null
