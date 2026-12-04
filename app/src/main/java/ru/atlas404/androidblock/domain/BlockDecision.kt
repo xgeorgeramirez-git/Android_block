@@ -7,7 +7,11 @@ sealed interface Decision {
 
 /** R7 + R8: блокировать ли приложение на экране. Защищённые — никогда. */
 object BlockDecision {
-    fun decide(foreground: String?, blocked: Set<String>, protected: Set<String>): Decision = TODO()
+    fun decide(foreground: String?, blocked: Set<String>, protected: Set<String>): Decision {
+        if (foreground.isNullOrEmpty()) return Decision.Allow
+        if (foreground in protected || foreground in ProtectedApps.ALWAYS) return Decision.Allow
+        return if (foreground in blocked) Decision.Block(foreground) else Decision.Allow
+    }
 }
 
 /** R8: что нельзя блокировать никогда. */
@@ -38,5 +42,12 @@ object ProtectedApps {
         defaultSms: String?,
         launchers: Collection<String>,
         inputMethods: Collection<String>,
-    ): Set<String> = TODO()
+    ): Set<String> = buildSet {
+        addAll(ALWAYS)
+        add(ownPackage)
+        defaultDialer?.let(::add)
+        defaultSms?.let(::add)
+        addAll(launchers)
+        addAll(inputMethods)
+    }
 }

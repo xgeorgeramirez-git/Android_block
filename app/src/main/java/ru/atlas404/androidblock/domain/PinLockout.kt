@@ -20,12 +20,37 @@ object PinLockout {
     const val LONG_LOCK_MS = 15 * 60_000L
 
     /** Сколько ещё ждать до следующей попытки; 0 — можно вводить. */
-    fun remainingLockMs(state: LockoutState, now: Now): Long = TODO()
+    private const val STEP = 5
 
-    fun onFailure(state: LockoutState, now: Now): LockoutState = TODO()
+    fun remainingLockMs(state: LockoutState, now: Now): Long {
+        if (state.lockDurationMs <= 0) return 0
+        // Тот же сеанс работы телефона — верим только монотонным часам: перевод
+        // настенных часов не ускоряет и не затягивает блокировку.
+        val passed = if (now.elapsedMs >= state.lockStartElapsedMs) {
+            now.elapsedMs - state.lockStartElapsedMs
+        } else {
+            // Была перезагрузка — монотонные часы начались заново, остаются настенные.
+            (now.wallMs - state.lockStartWallMs).coerceAtLeast(0)
+        }
+        return (state.lockDurationMs - passed).coerceAtLeast(0)
+    }
 
-    fun onSuccess(): LockoutState = TODO()
+    fun onFailure(state: LockoutState, now: Now): LockoutState {
+        val failures = state.failures + 1
+        val duration = when {
+            failures % STEP != 0 -> 0L
+            failures == STEP -> SHORT_LOCK_MS
+            else -> LONG_LOCK_MS
+        }
+        return if (duration == 0L) {
+            state.copy(failures = failures)
+        } else {
+            LockoutState(failures, now.wallMs, now.elapsedMs, duration)
+        }
+    }
+
+    fun onSuccess(): LockoutState = LockoutState()
 
     /** Сколько неверных попыток осталось до ближайшей блокировки. */
-    fun attemptsLeft(state: LockoutState): Int = TODO()
+    fun attemptsLeft(state: LockoutState): Int = STEP - state.failures % STEP
 }

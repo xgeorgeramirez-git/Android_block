@@ -8,5 +8,10 @@ object PinPolicy {
     const val MAX_LENGTH = 8
 
     /** null — PIN подходит. */
-    fun validate(pin: String): PinProblem? = TODO()
+    fun validate(pin: String): PinProblem? = when {
+        pin.length < MIN_LENGTH -> PinProblem.TOO_SHORT
+        pin.length > MAX_LENGTH -> PinProblem.TOO_LONG
+        pin.any { it !in '0'..'9' } -> PinProblem.NOT_DIGITS
+        else -> null
+    }
 }
