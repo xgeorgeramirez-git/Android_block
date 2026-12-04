@@ -52,6 +52,12 @@ object EventType {
     const val RECOVERY_FAIL = "RECOVERY_FAIL"
     const val PIP_CLOSED = "PIP_CLOSED"
     const val BLOCK_LOOP = "BLOCK_LOOP"
+    // Диагностика фидбек-раунда 1 (HyperOS): запуск процесса, служба, экран недавних
+    const val PROCESS_START = "PROCESS_START"
+    const val SERVICE_CONNECTED = "SERVICE_CONNECTED"
+    const val SERVICE_UNBIND = "SERVICE_UNBIND"
+    const val FGS = "FGS"
+    const val SCREEN_DUMP = "SCREEN_DUMP"
 }
 
 @Dao

@@ -88,8 +88,8 @@ class ControlService : Service() {
         // Без stopSelf при сбое: остановка службы, запущенной через startForegroundService,
         // без startForeground роняет процесс вместе со спецвозможностью (ревью M1)
         runCatching { ServiceCompat.startForeground(this, Notifications.ID_STATUS, Notifications.status(this), type) }
-            .onSuccess { running = true }
-            .onFailure { ru.atlas404.androidblock.DebugLog.i("startForeground не удался: $it") }
+            .onSuccess { running = true; ru.atlas404.androidblock.Diagnostics.log(EventType.FGS, "значок в шторке запущен") }
+            .onFailure { ru.atlas404.androidblock.Diagnostics.log(EventType.FGS, "значок не запустился: $it") }
         return START_STICKY
     }
 
@@ -106,6 +106,7 @@ class ControlService : Service() {
         /** Запуск из фона может быть запрещён системой — тогда тихо пропускаем, сторож проверит позже. */
         fun start(context: Context) {
             runCatching { context.startForegroundService(Intent(context, ControlService::class.java)) }
+                .onFailure { ru.atlas404.androidblock.Diagnostics.log(EventType.FGS, "запуск запрещён системой: ${it.javaClass.simpleName}") }
         }
     }
 }
@@ -154,14 +155,21 @@ class WatchdogWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
+private val BOOT_ACTIONS = setOf(
+    Intent.ACTION_BOOT_COMPLETED,
+    Intent.ACTION_MY_PACKAGE_REPLACED,
+    "android.intent.action.QUICKBOOT_POWERON",
+)
+
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        ru.atlas404.androidblock.Diagnostics.log(EventType.BOOT, "сигнал: ${intent.action}")
+        if (intent.action !in BOOT_ACTIONS) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Graph.init(context)
-                if (intent.action == Intent.ACTION_BOOT_COMPLETED) Graph.events.add(EventType.BOOT)
+                // (событие BOOT записано выше вместе с названием сигнала)
                 Watchdog.schedule(context)
                 Watchdog.check(context)
             } finally {

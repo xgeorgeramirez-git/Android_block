@@ -55,6 +55,11 @@
     <string name="perm_missing">Не включено</string>
     <string name="perm_optional">Необязательно</string>
     <string name="status_title">Состояние контроля</string>
+    <string name="journal_title">Журнал (для проверки)</string>
+    <string name="journal_share">Поделиться журналом</string>
+    <string name="journal_record">Записывать экран недавних 15 минут</string>
+    <string name="journal_recording_on">Запись идёт — откройте недавние, зажмите карточку Android_block</string>
+    <string name="journal_hint">Журнал хранится только на этом телефоне. «Поделиться» отправляет его текстом туда, куда вы выберете.</string>
     <string name="status_a11y_off">✗ «Контроль приложений» выключен в настройках телефона</string>
     <string name="status_a11y_not_running">✗ Включён в настройках, но не запущен телефоном. Выключите и снова включите «Контроль приложений»</string>
     <string name="status_a11y_ok">✓ Контроль работает с %1$s</string>

@@ -61,6 +61,7 @@ class BlockAccessibilityService : AccessibilityService() {
         ControlService.start(this)
         connected = true
         connectedAt = System.currentTimeMillis()
+        ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_CONNECTED, "служба контроля подключена")
         startPolling()
     }
 
@@ -93,6 +94,13 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (ru.atlas404.androidblock.Diagnostics.recording() && event.packageName?.toString() != packageName) {
+            val type = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) "смена окна" else "окна"
+            ru.atlas404.androidblock.Diagnostics.dump(
+                "$type: ${event.packageName} / ${event.className}",
+                runCatching { rootInActiveWindow }.getOrNull(),
+            )
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onForeground(event.packageName?.toString())
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkAllWindows(fromWindowsChanged = true)
@@ -212,6 +220,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
+        ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_UNBIND, "служба контроля отключена системой")
         if (::overlay.isInitialized) overlay.hide()
         if (ControlTransition.of(Watchdog.previous(this), false) == Transition.TURNED_OFF) {
             // Основная область сейчас будет отменена; запись короткая, процесс ещё жив

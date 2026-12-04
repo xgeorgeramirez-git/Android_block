@@ -36,6 +36,7 @@ class App : Application() {
         super.onCreate()
         DebugLog.init(this)
         Graph.init(this)
+        Diagnostics.onProcessStart(this)
         Watchdog.schedule(this)
     }
 }

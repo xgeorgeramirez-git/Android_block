@@ -69,6 +69,7 @@ fun HomeScreen(vm: AppViewModel) {
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var fixing by remember { mutableStateOf(false) }
+    var journal by remember { mutableStateOf(false) }
     var controlOn by remember { mutableStateOf(true) }
     val snackbar = remember { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controlOn = A11y.isEnabled(context) }
@@ -77,9 +78,9 @@ fun HomeScreen(vm: AppViewModel) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0; fixing = false },
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0; fixing = false; journal = false },
                     icon = { Icon(Icons.Filled.List, null) }, label = { Text(stringResource(R.string.tab_apps)) })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1; fixing = false },
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1; fixing = false; journal = false },
                     icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
             }
         },
@@ -95,13 +96,14 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
             when {
+                journal -> JournalScreen(onBack = { journal = false })
                 fixing -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Title(stringResource(R.string.wizard_perm_title))
                     PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y })
                     Button(onClick = { fixing = false }) { Text(stringResource(R.string.wizard_done)) }
                 }
                 tab == 0 -> AppsTab(vm, snackbar)
-                else -> SettingsTab(vm, onPermissions = { fixing = true })
+                else -> SettingsTab(vm, onPermissions = { fixing = true }, onJournal = { journal = true })
             }
         }
     }
@@ -215,7 +217,7 @@ private fun ControlStatus() {
 }
 
 @Composable
-private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
+private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit, onJournal: () -> Unit) {
     val context = LocalContext.current
     var changing by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
@@ -247,6 +249,9 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
             }
             OutlinedButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_permissions))
+            }
+            OutlinedButton(onClick = onJournal, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.journal_title))
             }
             OutlinedButton(onClick = { vm.lock() }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_lock))
