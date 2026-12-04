@@ -121,13 +121,23 @@ class BlockAccessibilityService : AccessibilityService() {
         if (stuckCheck?.isActive != true) {
             stuckCheck = scope.launch {
                 delay(STUCK_CHECK_MS)
-                if (hasAppWindow(pkg) && loopGuard.recordStuck(SystemClock.elapsedRealtime())) {
+                if (!overlay.isShown || !hasAppWindow(pkg)) return@launch
+                // Окно ещё в списке — возможно, просто медленная анимация. Второй «Домой» и вторая проверка.
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                delay(STUCK_CHECK_MS)
+                if (!overlay.isShown || !hasAppWindow(pkg)) return@launch
+                android.util.Log.i("ABMETRIC", "застревание: $pkg, окна=${windowsSummary()}")
+                if (loopGuard.recordStuck(SystemClock.elapsedRealtime())) {
                     overlay.hide()
                     Graph.events.add(EventType.BLOCK_LOOP, SystemPackages.label(this@BlockAccessibilityService, pkg))
                 }
             }
         }
     }
+
+    private fun windowsSummary(): String = runCatching {
+        windows.joinToString { w -> "${w.type}:${runCatching { w.root?.packageName }.getOrNull()}:pip=${w.isInPictureInPictureMode}" }
+    }.getOrDefault("?")
 
     private fun hasAppWindow(pkg: String): Boolean {
         val list = runCatching { windows }.getOrNull() ?: return false
