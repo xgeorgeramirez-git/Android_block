@@ -76,6 +76,20 @@ jobs:
             exit 1
           fi
 
+      - name: Подпись — постоянный ключ Android_block
+        env:
+          EXPECTED_SHA256: BC7FFBA99C98E6D058F5DF41E6AA7082831202765565A2D4F5D00549D967D54D
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
+          ACTUAL=$(grep -m1 "certificate SHA-256 digest" certs.txt | awk '{print toupper($NF)}')
+          if [ -n "$SIGNING_STORE_FILE" ] && [ "$ACTUAL" != "$EXPECTED_SHA256" ]; then
+            echo "::error::APK подписан не тем ключом: $ACTUAL"
+            exit 1
+          fi
+          [ "$ACTUAL" = "$EXPECTED_SHA256" ] && echo "Подписан постоянным ключом ✓" || echo "::warning::Подпись временным ключом"
+
       - name: Имя файла
         id: ver
         run: |
