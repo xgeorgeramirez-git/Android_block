@@ -127,6 +127,15 @@ object Device {
         }
     }
 
+    /**
+     * Запуск приложения как с рабочего стола (через am start): Android 14 не даёт процессу теста,
+     * который сейчас в фоне, открывать другие приложения (запрет запуска из фона) — урок AB-24.
+     */
+    fun launchApp(pkg: String) {
+        val comp = context.packageManager.getLaunchIntentForPackage(pkg)?.component ?: error("нет запуска для $pkg")
+        shell("am start -n ${comp.flattenToShortString()} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+    }
+
     fun resolvePackage(intent: Intent): String? =
         context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
 

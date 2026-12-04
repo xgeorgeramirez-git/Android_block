@@ -45,9 +45,7 @@ class S2BlockTest {
         TestState.block(contacts)
         Thread.sleep(500) // кэш запрещённых обновляется из базы
         val start = SystemClock.elapsedRealtime()
-        Device.context.startActivity(
-            Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        Device.launchApp(contacts)
         val shown = Device.waitUntil(5_000) { BlockOverlay.visible }
         val ms = BlockAccessibilityService.lastBlockAt - start
         Log.i("S2", "NFR-1: блокировка за $ms мс")
@@ -81,11 +79,10 @@ class S2BlockTest {
         Thread.sleep(6_000)
         TestState.block(contacts)
         Thread.sleep(500)
-        val launch = Device.context.packageManager.getLaunchIntentForPackage(contacts)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // После «Домой» Android до 5 с откладывает запуск приложений из фона (app switch delay),
         // поэтому ждём до 12 с; пауза 1,5 с между запусками — быстрее ребёнок не успеет (урок AB-15)
         repeat(6) { i ->
-            Device.context.startActivity(launch)
+            Device.launchApp(contacts)
             assertTrue("запуск ${i + 1}: окно не появилось: ${Device.describeScreen()}", Device.waitUntil(12_000) { BlockOverlay.visible })
             Device.click("На рабочий стол")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })

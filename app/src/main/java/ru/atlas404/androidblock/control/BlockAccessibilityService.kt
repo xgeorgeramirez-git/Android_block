@@ -373,7 +373,9 @@ class BlockAccessibilityService : AccessibilityService() {
                 delay(250)
                 stepStop(pkg)
             }
-            if (stopTarget == pkg) finishStop(pkg, "не нашёл кнопку (этап $stopStage) — ${settingsWindowsSummary()}")
+            if (stopTarget == pkg) {
+                finishStop(pkg, if (stopStage >= 3) "остановлено" else "не нашёл кнопку (этап $stopStage) — ${settingsWindowsSummary()}")
+            }
         }
     }
 
@@ -382,6 +384,7 @@ class BlockAccessibilityService : AccessibilityService() {
             .filter { it.packageName?.toString() in ru.atlas404.androidblock.domain.ForceStopTexts.SETTINGS_PACKAGES }
 
     private fun stepStop(pkg: String) {
+        if (stopStage >= 3) return
         val roots = settingsRoots()
         if (roots.isEmpty()) return
         val texts = ru.atlas404.androidblock.domain.ForceStopTexts
@@ -499,7 +502,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val QUIET_MS = 2_500L
         private const val POLL_MS = 1_500L
         private const val GUARD_SETTLE_MS = 700L
-        private const val STOP_TIMEOUT_MS = 6_000L
+        private const val STOP_TIMEOUT_MS = 10_000L
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
 
