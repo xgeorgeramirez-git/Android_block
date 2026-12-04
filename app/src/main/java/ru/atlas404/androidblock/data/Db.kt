@@ -49,6 +49,9 @@ object EventType {
     const val RECOVERY_USED = "RECOVERY_USED"
     const val BOOT = "BOOT"
     const val RULE_CHANGED = "RULE_CHANGED"
+    const val RECOVERY_FAIL = "RECOVERY_FAIL"
+    const val PIP_CLOSED = "PIP_CLOSED"
+    const val BLOCK_LOOP = "BLOCK_LOOP"
 }
 
 @Dao

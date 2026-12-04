@@ -23,11 +23,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,9 +86,26 @@ fun pinProblemText(p: PinProblem): String = stringResource(
     },
 )
 
+@Composable
 fun formatWait(ms: Long): String {
-    val total = (ms + 999) / 1000
-    return if (total >= 60) "${(total + 59) / 60} мин" else "$total с"
+    val res = LocalContext.current.resources
+    val total = ((ms + 999) / 1000).toInt()
+    return if (total >= 60) {
+        val min = (total + 59) / 60
+        res.getQuantityString(R.plurals.minutes, min, min)
+    } else {
+        res.getQuantityString(R.plurals.seconds, total, total)
+    }
+}
+
+/** Код восстановления не должен попадать в «Недавние» и на скриншоты. */
+@Composable
+fun SecureScreen() {
+    val activity = LocalContext.current as? android.app.Activity ?: return
+    DisposableEffect(Unit) {
+        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
 }
 
 // ---------------- Мастер ----------------
@@ -118,7 +138,7 @@ private var mismatchShown by mutableStateOf(false)
 
 @Composable
 private fun NewPinStep(vm: AppViewModel, repeat: Boolean) {
-    var pin by rememberSaveable(repeat) { mutableStateOf("") }
+    var pin by remember(repeat) { mutableStateOf("") }
     var problem by remember(repeat) { mutableStateOf<String?>(null) }
     val tooShort = pinProblemText(PinProblem.TOO_SHORT)
     val tooLong = pinProblemText(PinProblem.TOO_LONG)
@@ -149,12 +169,16 @@ private fun NewPinStep(vm: AppViewModel, repeat: Boolean) {
 private fun RecoveryStep(vm: AppViewModel) {
     val code by vm.recoveryCode.collectAsState()
     var ack by remember { mutableStateOf(false) }
+    SecureScreen()
     Page {
         Title(stringResource(R.string.wizard_recovery_title))
         Body(stringResource(R.string.wizard_recovery_body))
         Text(code ?: "", fontFamily = FontFamily.Monospace, fontSize = 28.sp, modifier = Modifier.padding(vertical = 8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = ack, onCheckedChange = { ack = it })
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(value = ack, role = Role.Checkbox, onValueChange = { ack = it }),
+        ) {
+            Checkbox(checked = ack, onCheckedChange = null)
             Text(stringResource(R.string.wizard_recovery_ack))
         }
         Button(onClick = { vm.wizardConfirmRecovery() }, enabled = ack && code != null) {
@@ -174,6 +198,7 @@ fun PinScreen(vm: AppViewModel) {
     var busy by remember { mutableStateOf(false) }
     val wrongFmt = stringResource(R.string.pin_wrong)
     val lockedFmt = stringResource(R.string.pin_locked)
+    val waitText = formatWait(lockedMs)
 
     LaunchedEffect(Unit) { lockedMs = vm.remainingLockMs() }
     LaunchedEffect(lockedMs > 0) {
@@ -186,7 +211,7 @@ fun PinScreen(vm: AppViewModel) {
     Page {
         Title(stringResource(R.string.pin_enter_title))
         PinField(pin, { pin = it; message = null }, stringResource(R.string.pin_enter_title), enabled = lockedMs == 0L && !busy)
-        ErrorText(if (lockedMs > 0) lockedFmt.format(formatWait(lockedMs)) else message)
+        ErrorText(if (lockedMs > 0) lockedFmt.format(waitText) else message)
         Button(
             enabled = lockedMs == 0L && !busy && pin.isNotEmpty(),
             onClick = {
@@ -195,10 +220,10 @@ fun PinScreen(vm: AppViewModel) {
                     when (val r = vm.enterPin(pin)) {
                         PinResult.Ok -> Unit
                         is PinResult.Wrong -> {
-                            message = wrongFmt.format(r.attemptsLeft)
                             lockedMs = r.lockedMs
+                            message = if (r.lockedMs > 0) null else wrongFmt.format(r.attemptsLeft)
                         }
-                        is PinResult.Locked -> lockedMs = r.remainingMs
+                        is PinResult.Locked -> { lockedMs = r.remainingMs; message = null }
                     }
                     pin = ""
                     busy = false
@@ -218,7 +243,18 @@ fun RecoveryScreen(vm: AppViewModel) {
     var verified by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var lockedMs by remember { mutableLongStateOf(0L) }
     val wrong = stringResource(R.string.recovery_wrong)
+    val lockedFmt = stringResource(R.string.pin_locked)
+    val waitText = formatWait(lockedMs)
+    LaunchedEffect(Unit) { lockedMs = vm.remainingLockMs() }
+    LaunchedEffect(lockedMs > 0) {
+        while (lockedMs > 0) {
+            delay(1_000)
+            lockedMs = vm.remainingLockMs()
+        }
+    }
+    SecureScreen()
 
     if (!verified) {
         Page {
@@ -227,17 +263,22 @@ fun RecoveryScreen(vm: AppViewModel) {
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it.take(20); error = null },
-                label = { Text("XXXX-XXXX-XXXX") },
+                label = { Text(stringResource(R.string.recovery_hint)) },
+                enabled = lockedMs == 0L,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            ErrorText(error)
+            ErrorText(if (lockedMs > 0) lockedFmt.format(waitText) else error)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { vm.closeRecovery() }) { Text(stringResource(R.string.back)) }
-                Button(enabled = !busy && code.isNotBlank(), onClick = {
+                Button(enabled = !busy && code.isNotBlank() && lockedMs == 0L, onClick = {
                     busy = true
                     scope.launch {
-                        if (vm.checkRecovery(code)) verified = true else error = wrong
+                        when (val r = vm.checkRecovery(code)) {
+                            PinResult.Ok -> verified = true
+                            is PinResult.Wrong -> { error = wrong; lockedMs = r.lockedMs }
+                            is PinResult.Locked -> lockedMs = r.remainingMs
+                        }
                         busy = false
                     }
                 }) { Text(stringResource(if (busy) R.string.checking else R.string.next)) }

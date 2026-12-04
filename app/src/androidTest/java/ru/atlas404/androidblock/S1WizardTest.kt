@@ -2,15 +2,17 @@ package ru.atlas404.androidblock
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** S1: мастер — PIN ×2, код восстановления XXXX-XXXX-XXXX, «Далее» неактивна до галочки. */
 @RunWith(AndroidJUnit4::class)
 class S1WizardTest {
+    @get:Rule val diag = DiagnosticRule()
+
     @Before fun setUp() = TestState.clean()
 
     @Test
@@ -27,8 +29,13 @@ class S1WizardTest {
         val code = Device.ui.findObject(By.text(Regex("^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$").toPattern()))
         Device.screenshot("s01-recovery")
         assertTrue("код не в формате XXXX-XXXX-XXXX: ${Device.describeScreen()}", code != null)
-        val next = Device.ui.findObject(By.text("Далее"))
-        assertFalse("«Далее» активна без галочки", next.isEnabled)
+        // без галочки «Далее» не ведёт дальше
+        Device.click("Далее")
+        Thread.sleep(800)
+        assertTrue("без галочки ушли с экрана кода", Device.waitText("Я записала код", 2_000))
+        Device.click("Я записала код")
+        Device.click("Далее")
+        assertTrue("после галочки нет шага разрешений", Device.waitText("Разрешения", 10_000))
     }
 
     @Test

@@ -4,6 +4,8 @@ import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ru.atlas404.androidblock.domain.LockoutState
 import ru.atlas404.androidblock.domain.Now
@@ -75,27 +77,31 @@ class SecurityStore(private val dao: SettingDao, private val log: EventLog) {
 
     suspend fun remainingLockMs(): Long = PinLockout.remainingLockMs(lockout(), nowPoint())
 
-    suspend fun checkPin(pin: String): PinResult {
+    /** Чтение-изменение-запись попыток — под замком: два быстрых нажатия не теряют попытку. */
+    private val attempts = Mutex()
+
+    suspend fun checkPin(pin: String): PinResult = attempts.withLock { checkSecret(PIN_HASH, pin, EventType.PIN_FAIL) }
+
+    /** R11 + R10: код восстановления под тем же лимитом попыток, что и PIN. */
+    suspend fun checkRecovery(normalized: String): PinResult =
+        attempts.withLock { checkSecret(RECOVERY_HASH, normalized, EventType.RECOVERY_FAIL) }
+
+    private suspend fun checkSecret(key: String, secret: String, failEvent: String): PinResult {
         val state = lockout()
         val now = nowPoint()
         val remaining = PinLockout.remainingLockMs(state, now)
         if (remaining > 0) return PinResult.Locked(remaining)
-        val stored = dao.get(PIN_HASH) ?: return PinResult.Wrong(PinLockout.attemptsLeft(state), 0)
-        val ok = withContext(Dispatchers.Default) { SecretHasher.verify(pin, stored) }
+        val stored = dao.get(key) ?: return PinResult.Wrong(PinLockout.attemptsLeft(state), 0)
+        val ok = withContext(Dispatchers.Default) { SecretHasher.verify(secret, stored) }
         return if (ok) {
             saveLockout(PinLockout.onSuccess())
             PinResult.Ok
         } else {
             val next = PinLockout.onFailure(state, now)
             saveLockout(next)
-            log.add(EventType.PIN_FAIL)
+            log.add(failEvent)
             PinResult.Wrong(PinLockout.attemptsLeft(next), PinLockout.remainingLockMs(next, now))
         }
-    }
-
-    suspend fun checkRecovery(normalized: String): Boolean {
-        val stored = dao.get(RECOVERY_HASH) ?: return false
-        return withContext(Dispatchers.Default) { SecretHasher.verify(normalized, stored) }
     }
 
     suspend fun setPin(pin: String, event: String) {

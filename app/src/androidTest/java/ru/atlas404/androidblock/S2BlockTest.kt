@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
@@ -17,6 +18,8 @@ import ru.atlas404.androidblock.control.BlockOverlay
 /** S2: запрещённое приложение закрывается окном блокировки (FR-4, NFR-1). S3: лаунчер не блокируется (R8). */
 @RunWith(AndroidJUnit4::class)
 class S2BlockTest {
+    @get:Rule val diag = DiagnosticRule()
+
     private val contacts by lazy {
         Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS))
             ?: Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
@@ -56,6 +59,21 @@ class S2BlockTest {
         assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
         Device.click("На рабочий стол")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+    }
+
+    /** T4a: в защищённом наборе есть рабочий стол, клавиатура и звонилка (видимость пакетов Android 11+). */
+    @Test
+    fun protectedSetHasEssentials() {
+        val snap = ru.atlas404.androidblock.control.SystemPackages.snapshot(Device.context)
+        val dialer = Device.resolvePackage(Intent(Intent.ACTION_DIAL))
+        val ime = android.provider.Settings.Secure.getString(Device.context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+        assertTrue("нет рабочего стола $launcher в $snap", launcher in snap.protected)
+        assertTrue("нет клавиатуры $ime", ime == null || ime in snap.protected)
+        assertTrue("нет звонилки $dialer", dialer == null || dialer in snap.protected)
+        val apps = ru.atlas404.androidblock.control.SystemPackages.launchableApps(Device.context)
+        Device.metric("Приложений в списке: ${apps.size}, защищённых: ${snap.protected.size}")
+        assertTrue("список приложений почти пуст (видимость пакетов?): ${apps.size}", apps.size >= 5)
     }
 
     @Test

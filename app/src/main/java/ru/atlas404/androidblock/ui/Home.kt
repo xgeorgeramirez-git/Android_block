@@ -154,7 +154,7 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
 @Composable
 private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, onToggle: (Boolean) -> Unit) {
     val context = LocalContext.current
-    var icon by remember(app.packageName) { mutableStateOf<ImageBitmap?>(null) }
+    var icon by remember(app.packageName) { mutableStateOf(iconCache.get(app.packageName)) }
     LaunchedEffect(app.packageName) { icon = loadIcon(context, app.packageName) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -173,8 +173,14 @@ private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, o
     }
 }
 
-private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? = withContext(Dispatchers.IO) {
-    runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+/** NFR-8: иконки не грузятся заново при прокрутке. */
+private val iconCache = android.util.LruCache<String, ImageBitmap>(200)
+
+private suspend fun loadIcon(context: Context, pkg: String): ImageBitmap? {
+    iconCache.get(pkg)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+    }?.also { iconCache.put(pkg, it) }
 }
 
 @Composable
@@ -184,6 +190,7 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
     var done by remember { mutableStateOf(false) }
     val wrongFmt = stringResource(R.string.pin_wrong)
     val lockedFmt = stringResource(R.string.pin_locked)
+    val res = context.resources
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (changing) {
             NewPinForm(
@@ -195,7 +202,9 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit) {
                     when (val r = vm.changePin(old, new)) {
                         PinResult.Ok -> { changing = false; done = true; null }
                         is PinResult.Wrong -> wrongFmt.format(r.attemptsLeft)
-                        is PinResult.Locked -> lockedFmt.format(formatWait(r.remainingMs))
+                        is PinResult.Locked -> lockedFmt.format(
+                            res.getQuantityString(R.plurals.minutes, ((r.remainingMs + 59_999) / 60_000).toInt(), ((r.remainingMs + 59_999) / 60_000).toInt()),
+                        )
                     }
                 },
             )

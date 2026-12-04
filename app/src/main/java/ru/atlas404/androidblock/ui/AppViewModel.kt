@@ -55,7 +55,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val apps: StateFlow<List<LaunchableApp>?> = _apps.asStateFlow()
     private val _protected = MutableStateFlow<Set<String>>(emptySet())
     val protectedApps: StateFlow<Set<String>> = _protected.asStateFlow()
-    val rules = Graph.rules.observeAll()
+    val rules by lazy { Graph.rules.observeAll() }
 
     /** Мама ушла в системные настройки из программы — короткое окно без повторного PIN. */
     private var keepSessionUntil = 0L
@@ -75,13 +75,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Сессия ----------
 
+    /** Программа снова на экране: окно «без PIN» после системных настроек закрывается. */
+    fun onForeground() {
+        keepSessionUntil = 0
+    }
+
     fun expectReturnFromSettings() {
         keepSessionUntil = SystemClock.elapsedRealtime() + 5 * 60_000
     }
 
     /** Программа ушла в фон: снова нужен PIN (кроме возврата из системных настроек). */
     fun onBackground() {
-        if (_screen.value == Screen.Home && SystemClock.elapsedRealtime() > keepSessionUntil) {
+        val s = _screen.value
+        if ((s == Screen.Home || s == Screen.Recovery) && SystemClock.elapsedRealtime() > keepSessionUntil) {
             _screen.value = Screen.Pin
         }
     }
@@ -154,8 +160,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _screen.value = Screen.Pin
     }
 
-    suspend fun checkRecovery(input: String): Boolean {
-        val code = RecoveryCode.normalize(input) ?: return false
+    /** Неверный формат кода не тратит попытку: секрет не проверялся. */
+    suspend fun checkRecovery(input: String): PinResult {
+        val code = RecoveryCode.normalize(input)
+            ?: return PinResult.Wrong(ru.atlas404.androidblock.domain.PinLockout.attemptsLeft(security.lockout()), 0)
         return security.checkRecovery(code)
     }
 
@@ -173,7 +181,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Приложения ----------
 
-    fun loadApps() {
+    fun loadApps(force: Boolean = false) {
+        if (!force && _apps.value != null) return
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val (list, prot) = withContext(Dispatchers.IO) {

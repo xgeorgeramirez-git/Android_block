@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
@@ -13,6 +14,8 @@ import ru.atlas404.androidblock.data.SecurityStore
 /** S5: выключенный контроль виден маме и попадает в журнал. S6: блокировка попыток PIN хранится в базе. */
 @RunWith(AndroidJUnit4::class)
 class S5S6Test {
+    @get:Rule val diag = DiagnosticRule()
+
     @Before fun setUp() = TestState.configured()
 
     @Test

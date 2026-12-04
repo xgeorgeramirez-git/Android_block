@@ -84,8 +84,9 @@ class ControlService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notifications.ensureChannels(this)
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        // Без stopSelf при сбое: остановка службы, запущенной через startForegroundService,
+        // без startForeground роняет процесс вместе со спецвозможностью (ревью M1)
         runCatching { ServiceCompat.startForeground(this, Notifications.ID_STATUS, Notifications.status(this), type) }
-            .onFailure { stopSelf() }
         return START_STICKY
     }
 
@@ -116,7 +117,7 @@ object Watchdog {
         if (enabled) Notifications.clearControlOff(context)
     }
 
-    private fun previous(context: Context): Boolean? {
+    fun previous(context: Context): Boolean? {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return if (p.contains(KEY)) p.getBoolean(KEY, false) else null
     }

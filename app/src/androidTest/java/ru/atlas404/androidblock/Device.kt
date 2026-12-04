@@ -61,11 +61,11 @@ object Device {
         ui.wait(Until.hasObject(By.textContains(text)), timeoutMs) == true
 
     /** Что сейчас на экране — для текста ошибки, т.к. скриншоты из CI недоступны. */
-    fun describeScreen(): String {
-        val texts = ui.findObjects(By.textContains("")).mapNotNull { it.text?.takeIf(String::isNotBlank) }.take(25)
+    fun describeScreen(): String = runCatching {
+        val texts = ui.findObjects(By.textContains("")).mapNotNull { o -> runCatching { o.text }.getOrNull()?.takeIf(String::isNotBlank) }.take(25)
         val focus = shell("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim()
-        return "пакет=${ui.currentPackageName}; фокус=$focus; тексты=$texts"
-    }
+        "пакет=${ui.currentPackageName}; фокус=$focus; тексты=$texts"
+    }.getOrElse { "экран не прочитан: $it" }
 
     fun waitUntil(timeoutMs: Long, cond: () -> Boolean): Boolean {
         val end = android.os.SystemClock.uptimeMillis() + timeoutMs

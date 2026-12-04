@@ -64,6 +64,19 @@
     <string name="recovery_body">Введите код, который вы записали при настройке.</string>
     <string name="recovery_wrong">Код не подходит. Проверьте и введите ещё раз</string>
     <string name="recovery_new_pin_title">Новый PIN</string>
+    <string name="recovery_hint">Код из 12 знаков</string>
+    <plurals name="minutes">
+        <item quantity="one">%d минуту</item>
+        <item quantity="few">%d минуты</item>
+        <item quantity="many">%d минут</item>
+        <item quantity="other">%d минуты</item>
+    </plurals>
+    <plurals name="seconds">
+        <item quantity="one">%d секунду</item>
+        <item quantity="few">%d секунды</item>
+        <item quantity="many">%d секунд</item>
+        <item quantity="other">%d секунды</item>
+    </plurals>
     <string name="checking">Проверяю…</string>
 
     <!-- Главный экран -->

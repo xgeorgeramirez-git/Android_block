@@ -16,7 +16,7 @@ import ru.atlas404.androidblock.R
  * Экран блокировки (FR-4): окно поверх всего от имени спецвозможности.
  * Одно окно на раз: повторный показ только меняет текст.
  */
-class BlockOverlay(private val service: AccessibilityService) {
+class BlockOverlay(private val service: AccessibilityService, private val onButton: () -> Unit) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: View? = null
     private var title: TextView? = null
@@ -44,6 +44,7 @@ class BlockOverlay(private val service: AccessibilityService) {
             this.text = service.getString(R.string.block_to_home)
             setOnClickListener {
                 hide()
+                onButton()
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             }
         }

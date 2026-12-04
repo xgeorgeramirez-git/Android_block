@@ -3,7 +3,9 @@ package ru.atlas404.androidblock.control
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -16,20 +18,44 @@ data class LaunchableApp(val packageName: String, val label: String)
 /** Сведения о пакетах телефона (нужен QUERY_ALL_PACKAGES — Android 11+). */
 object SystemPackages {
 
-    /** R8: полный защищённый набор этого телефона. */
-    fun protectedSet(context: Context): Set<String> {
+    /** Защищённый набор + отдельно рабочие столы и клавиатуры (окно блокировки ведёт себя с ними по-разному). */
+    data class Snapshot(val protected: Set<String>, val launchers: Set<String>, val imes: Set<String>)
+
+    /**
+     * R8: защищённый набор этого телефона. Рабочие столы и звонилки — только системные и выбранные
+     * по умолчанию: иначе ребёнок поставит приложение с фильтром HOME, и его будет «нельзя запретить».
+     */
+    fun snapshot(context: Context): Snapshot = runCatching {
         val pm = context.packageManager
+        fun ResolveInfo.pkg() = activityInfo.packageName
+        fun ResolveInfo.isSystem() = (activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val defaultHome = pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)?.pkg()
+        val launchers = pm.queryIntentActivities(homeIntent, PackageManager.MATCH_ALL).filter { it.isSystem() }.map { it.pkg() } +
+            listOfNotNull(defaultHome).filter { it != "android" }
         val dialer = runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
         val sms = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val launchers = pm.queryIntentActivities(home, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }
+        val systemDialers = pm.queryIntentActivities(Intent(Intent.ACTION_DIAL), PackageManager.MATCH_ALL).filter { it.isSystem() }.map { it.pkg() }
         val imes = runCatching {
             context.getSystemService(InputMethodManager::class.java)?.inputMethodList?.map { it.packageName }
         }.getOrNull().orEmpty()
-        val dialers = pm.queryIntentActivities(Intent(Intent.ACTION_DIAL), PackageManager.MATCH_ALL)
-            .map { it.activityInfo.packageName }
-        return ProtectedApps.compute(context.packageName, dialer, sms, launchers + dialers, imes)
+        Snapshot(
+            ProtectedApps.compute(context.packageName, dialer, sms, launchers + systemDialers, imes),
+            launchers.toSet(),
+            imes.toSet(),
+        )
+    }.getOrElse { fallback(context) }
+
+    /** Если система не ответила — хотя бы базовый набор + текущий рабочий стол. */
+    private fun fallback(context: Context): Snapshot {
+        val home = runCatching {
+            context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        }.getOrNull()
+        val launchers = setOfNotNull(home)
+        return Snapshot(ProtectedApps.ALWAYS + context.packageName + launchers, launchers, emptySet())
     }
+
+    fun protectedSet(context: Context): Set<String> = snapshot(context).protected
 
     /** Приложения с иконкой на рабочем столе, кроме самой программы, по алфавиту. */
     fun launchableApps(context: Context): List<LaunchableApp> {

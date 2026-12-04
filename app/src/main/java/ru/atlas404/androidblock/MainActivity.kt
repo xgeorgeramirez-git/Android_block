@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.onForeground()
         // Программа на экране — запуск постоянной службы разрешён
         if (A11y.isEnabled(this)) ControlService.start(this)
     }
