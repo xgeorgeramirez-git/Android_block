@@ -105,6 +105,15 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
     LaunchedEffect(Unit) { refresh() }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    // FB-9: окно «Администратор устройства» открывается только «с ожиданием ответа» и без NEW_TASK —
+    // иначе система закрывает его сразу, и кнопка «ничего не делает»
+    val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        ru.atlas404.androidblock.Diagnostics.log(
+            ru.atlas404.androidblock.data.EventType.ADMIN,
+            "окно администратора закрыто, ответ=${r.resultCode}, включено=${ru.atlas404.androidblock.control.AdminReceiver.isActive(context)}",
+        )
+        refresh()
+    }
     val s = state ?: return
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,7 +128,15 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
         PermCard(stringResource(R.string.perm_admin_title), stringResource(R.string.perm_admin_body), s.admin) {
             Button(onClick = {
                 onLeave()
-                context.safeStart(ru.atlas404.androidblock.control.AdminReceiver.requestIntent(context))
+                runCatching { adminLauncher.launch(ru.atlas404.androidblock.control.AdminReceiver.requestIntent(context)) }
+                    .onFailure {
+                        ru.atlas404.androidblock.Diagnostics.log(ru.atlas404.androidblock.data.EventType.ADMIN, "окно администратора не открылось: $it")
+                        // запасной путь — список администраторов в настройках телефона
+                        context.safeStart(
+                            Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.DeviceAdminSettings")),
+                            Intent(Settings.ACTION_SECURITY_SETTINGS),
+                        )
+                    }
             }) { Text(stringResource(R.string.perm_allow)) }
         }
         PermCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body), s.notifications) {
