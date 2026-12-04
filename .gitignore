@@ -1,0 +1,21 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+# IDE
+.idea/
+*.iml
+.vscode/
+# Секреты: ключ подписи никогда не коммитится
+*.jks
+*.keystore
+*.p12
+signing.properties
+# Временное
+test-results/tmp/
+.DS_Store

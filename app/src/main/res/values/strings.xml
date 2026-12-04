@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Android_block</string>
+    <string name="skeleton_title">Android_block</string>
+    <string name="skeleton_body">Программа установлена. Это пустая заготовка: контроль приложений появится в следующей версии.</string>
+    <string name="skeleton_version">Версия %1$s</string>
+</resources>

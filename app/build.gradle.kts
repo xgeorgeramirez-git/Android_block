@@ -1,0 +1,66 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// Постоянный ключ подписи приходит из секретов GitHub (см. README, раздел «Подпись»).
+// Без него сборка подписывается отладочным ключом — такую сборку нельзя ставить
+// поверх предыдущей, поэтому на телефон ребёнка идут только сборки с постоянным ключом.
+val signingStoreFile: String? = System.getenv("SIGNING_STORE_FILE")
+
+android {
+    namespace = "ru.atlas404.androidblock"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "ru.atlas404.androidblock"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.0.1"
+    }
+
+    signingConfigs {
+        create("stable") {
+            if (signingStoreFile != null) {
+                storeFile = file(signingStoreFile)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (signingStoreFile != null) {
+                signingConfigs.getByName("stable")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+
+    testImplementation(libs.junit)
+}
