@@ -1,0 +1,35 @@
+package ru.atlas404.androidblock.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** R13. Ловит: открытые часы/приложения, закрытые обои/звук, обход через неузнанный экран, блок до мастера. */
+class SettingsGuardTest {
+    private fun d(pkg: String?, title: String?, setup: Boolean = true, parent: Boolean = false) =
+        SettingsGuard.decide(ScreenInfo(pkg, title), setup, parent)
+
+    @Test fun dateTimeNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.android.settings", "Дата и время"))
+    @Test fun appsNeedPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.android.settings", "Приложения"))
+    @Test fun securityAppNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.miui.securitycenter", "Безопасность"))
+    @Test fun unknownScreenNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.android.settings", "Что-то новое"))
+    @Test fun noTitleNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.android.settings", null))
+
+    @Test fun rootIsOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Настройки"))
+    @Test fun wallpaperOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Обои"))
+    @Test fun soundOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Звук и вибрация"))
+    @Test fun displayOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Экран"))
+    @Test fun wifiOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Wi‑Fi"))
+    @Test fun caseAndSpacesIgnored() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "  ЗВУК  И   вибрация "))
+
+    @Test fun otherAppsUntouched() = assertEquals(GuardDecision.ALLOW, d("com.android.thememanager", "Темы"))
+    @Test fun nullPackageAllowed() = assertEquals(GuardDecision.ALLOW, d(null, "Дата и время"))
+
+    @Test fun beforeSetupEverythingOpen() = assertEquals(GuardDecision.ALLOW, d("com.android.settings", "Дата и время", setup = false))
+    @Test fun parentModeEverythingOpen() = assertEquals(GuardDecision.ALLOW, d("com.miui.securitycenter", "Безопасность", parent = true))
+
+    @Test fun normalizeHandlesNbspAndHyphens() {
+        // в Настройках встречаются неразрывный пробел и неразрывный дефис (Wi‑Fi)
+        assertEquals("wi-fi", SettingsGuard.normalize("Wi‑Fi"))
+        assertEquals("звук и вибрация", SettingsGuard.normalize("Звук и вибрация"))
+    }
+}
