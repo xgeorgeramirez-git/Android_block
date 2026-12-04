@@ -392,6 +392,10 @@ class BlockAccessibilityService : AccessibilityService() {
             val btn = roots.firstNotNullOfOrNull { findNode(it) { n -> texts.isStop(n.text) || texts.isStop(n.contentDescription) } } ?: return
             val target = clickableOf(btn)
             if (target == null || !target.isEnabled) return finishStop(pkg, "уже остановлено")
+            // Защита: кликаемый узел не должен быть контейнером с другими кнопками (нажали бы не то)
+            if (target != btn && target.childCount > 1) {
+                return finishStop(pkg, "кнопка внутри общего контейнера — не нажимаю: ${target.className}")
+            }
             stopClickedBounds = android.graphics.Rect().also(target::getBoundsInScreen)
             target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             stopStage = 2

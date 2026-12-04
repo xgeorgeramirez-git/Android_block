@@ -66,7 +66,7 @@ class S2BlockTest {
             result != null
         }
         val recents = Device.shell("dumpsys activity recents").lines().count { contacts in it && "Recent #" in it }
-        Device.metric("FB-7: $result; карточек в недавних: $recents")
+        Device.metric("FB-7: $result; карточек в недавних: $recents; состояние: ${Device.packageState(contacts)}")
         assertTrue("нет записи об остановке: ${Device.describeScreen()}", result != null)
         assertTrue("остановка не удалась: $result", result!!.contains("остановлено"))
     }
@@ -83,7 +83,10 @@ class S2BlockTest {
         // поэтому ждём до 12 с; пауза 1,5 с между запусками — быстрее ребёнок не успеет (урок AB-15)
         repeat(6) { i ->
             Device.launchApp(contacts)
-            assertTrue("запуск ${i + 1}: окно не появилось: ${Device.describeScreen()}", Device.waitUntil(12_000) { BlockOverlay.visible })
+            assertTrue(
+                "запуск ${i + 1}: окно не появилось; ${Device.packageState(contacts)}; ${Device.describeScreen()}",
+                Device.waitUntil(12_000) { BlockOverlay.visible },
+            )
             Device.click("На рабочий стол")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
             Thread.sleep(1_500)

@@ -133,7 +133,17 @@ object Device {
      */
     fun launchApp(pkg: String) {
         val comp = context.packageManager.getLaunchIntentForPackage(pkg)?.component ?: error("нет запуска для $pkg")
-        shell("am start -n ${comp.flattenToShortString()} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+        val out = shell("am start -n ${comp.flattenToShortString()} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+        metric("am start $pkg: ${out.trim().replace('\n', ' ').take(200)}")
+    }
+
+    /** Состояние пакета: включён/отключён, остановлен (для диагностики автоматического «Остановить»). */
+    fun packageState(pkg: String): String {
+        val disabled = shell("pm list packages -d").lines().any { it.trim() == "package:$pkg" }
+        val dump = shell("dumpsys package $pkg").lines().map { it.trim() }
+        val stopped = dump.firstOrNull { it.startsWith("User 0:") }?.take(160)
+        val enabledState = dump.firstOrNull { it.contains("enabled=") }?.take(120)
+        return "отключён=$disabled; $stopped; $enabledState"
     }
 
     fun resolvePackage(intent: Intent): String? =
