@@ -157,14 +157,15 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun checkGuard(pkg: String, eventTitle: String?): Boolean {
         // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
         // (S8 поймал «Home» вместо «Звук» — AB-20)
-        val title = windowTitleFor(pkg) ?: eventTitle
+        val (winTitle, texts) = windowTextsFor(pkg)
+        val title = winTitle ?: eventTitle
         val d = ru.atlas404.androidblock.domain.SettingsGuard.decide(
-            ru.atlas404.androidblock.domain.ScreenInfo(pkg, title),
+            ru.atlas404.androidblock.domain.ScreenInfo(pkg, title, texts + listOfNotNull(eventTitle)),
             setupDone = setupDone,
             parentModeActive = false,
         )
         if (d == ru.atlas404.androidblock.domain.GuardDecision.ALLOW) return false
-        ru.atlas404.androidblock.DebugLog.i("Настройки по PIN: $pkg «$title»")
+        ru.atlas404.androidblock.DebugLog.i("Настройки по PIN: $pkg «$title» $texts")
         if (!overlay.isShown) {
             scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}»") }
         }
@@ -173,33 +174,33 @@ class BlockAccessibilityService : AccessibilityService() {
         return true
     }
 
-    /** Заголовок окна приложения [pkg]; если заголовка нет — верхняя надпись окна. */
-    private fun windowTitleFor(pkg: String): String? {
-        val list = runCatching { windows }.getOrNull() ?: return null
+    /** Заголовок окна приложения [pkg] и надписи верхней четверти этого окна (AB-20). */
+    private fun windowTextsFor(pkg: String): Pair<String?, List<String>> {
+        val list = runCatching { windows }.getOrNull() ?: return null to emptyList()
         for (w in list) {
             if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             val root = runCatching { w.root }.getOrNull() ?: continue
             if (root.packageName?.toString() != pkg) continue
-            w.title?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-            return topText(root)
+            return w.title?.toString()?.takeIf { it.isNotBlank() } to topTexts(root)
         }
-        return null
+        return null to emptyList()
     }
 
-    /** Первая надпись в верхней четверти экрана (заголовок раздела Настроек). */
-    private fun topText(root: AccessibilityNodeInfo): String? {
+    /** До 15 надписей в верхней четверти экрана (заголовок раздела Настроек где-то среди них). */
+    private fun topTexts(root: AccessibilityNodeInfo): List<String> {
         val limit = resources.displayMetrics.heightPixels / 4
+        val out = ArrayList<String>()
         val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
         var seen = 0
-        while (queue.isNotEmpty() && seen < 200) {
+        while (queue.isNotEmpty() && seen < 300 && out.size < 15) {
             val n = queue.removeFirst()
             seen++
             val r = android.graphics.Rect().also(n::getBoundsInScreen)
             val t = n.text?.toString()
-            if (!t.isNullOrBlank() && !n.isEditable && r.top < limit && r.height() > 0) return t
+            if (!t.isNullOrBlank() && !n.isEditable && r.top < limit && r.height() > 0) out += t
             for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
         }
-        return null
+        return out
     }
 
     private fun checkAllWindows(fromWindowsChanged: Boolean = false) {

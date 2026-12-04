@@ -2,8 +2,11 @@ package ru.atlas404.androidblock.domain
 
 enum class GuardDecision { ALLOW, REQUIRE_PIN }
 
-/** Что на экране: пакет и заголовок окна (или верхние надписи, если заголовка нет). */
-data class ScreenInfo(val packageName: String?, val title: String?)
+/**
+ * Что на экране: пакет, заголовок окна и надписи верхней части экрана
+ * (у разных прошивок название раздела бывает не первой надписью — AB-20).
+ */
+data class ScreenInfo(val packageName: String?, val title: String?, val topTexts: List<String> = emptyList())
 
 /**
  * R13: «Настройки» и «Безопасность» — только по PIN, кроме разделов персонализации.
@@ -48,7 +51,8 @@ object SettingsGuard {
         if (pkg in INSTALLER_PACKAGES) return GuardDecision.REQUIRE_PIN
         if (pkg !in GUARDED_PACKAGES) return GuardDecision.ALLOW
         if (pkg != "com.android.settings") return GuardDecision.REQUIRE_PIN
-        val title = normalize(screen.title) ?: return GuardDecision.REQUIRE_PIN
-        return if (title in ROOT_TITLES || title in allowedTitles) GuardDecision.ALLOW else GuardDecision.REQUIRE_PIN
+        val candidates = (listOf(screen.title) + screen.topTexts).mapNotNull(::normalize)
+        if (candidates.isEmpty()) return GuardDecision.REQUIRE_PIN
+        return if (candidates.any { it in ROOT_TITLES || it in allowedTitles }) GuardDecision.ALLOW else GuardDecision.REQUIRE_PIN
     }
 }

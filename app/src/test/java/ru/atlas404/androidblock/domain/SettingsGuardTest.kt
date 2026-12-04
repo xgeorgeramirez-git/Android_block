@@ -32,6 +32,16 @@ class SettingsGuardTest {
     @Test fun googleInstallerNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, d("com.google.android.packageinstaller", null))
     @Test fun installerOpenInParentMode() = assertEquals(GuardDecision.ALLOW, d("com.android.packageinstaller", "Установить", parent = true))
 
+    // AB-20: название раздела — не первая надпись (сверху «Application icon» и т.п.)
+    @Test fun allowedTitleAmongTopTexts() = assertEquals(
+        GuardDecision.ALLOW,
+        SettingsGuard.decide(ScreenInfo("com.android.settings", "Application icon", listOf("Search", "Sound & vibration")), true, false),
+    )
+    @Test fun noAllowedTextAnywhereNeedsPin() = assertEquals(
+        GuardDecision.REQUIRE_PIN,
+        SettingsGuard.decide(ScreenInfo("com.android.settings", null, listOf("Application icon", "Date & time")), true, false),
+    )
+
     @Test fun normalizeHandlesNbspAndHyphens() {
         // в Настройках встречаются неразрывный пробел и неразрывный дефис (Wi‑Fi)
         assertEquals("wi-fi", SettingsGuard.normalize("Wi‑Fi"))
