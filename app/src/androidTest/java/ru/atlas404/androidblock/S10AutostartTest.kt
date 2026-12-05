@@ -45,7 +45,9 @@ class S10AutostartTest {
         Device.enterPinUntilInside(TestState.PIN)
         Device.click("Настройки")
         Device.click("Проверить разрешения")
-        assertTrue("нет пояснения «автозапуска нет»: ${Device.describeScreen()}", Device.waitText("автозапуска нет"))
+        assertTrue("нет списка разрешений: ${Device.describeScreen()}", Device.waitText("Контроль приложений"))
+        assertTrue("нет пояснения «автозапуска нет»: ${Device.describeScreen()}", Device.scrollToText("автозапуска нет"))
+        Device.scrollToText("Расход энергии и фоновая работа")
         Device.screenshot("s10-meizu-autostart")
         Device.click("Расход энергии и фоновая работа")
         val opened = Device.waitUntil(8_000) {

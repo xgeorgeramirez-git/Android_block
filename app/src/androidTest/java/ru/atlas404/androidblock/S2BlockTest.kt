@@ -39,6 +39,8 @@ class S2BlockTest {
 
     @After
     fun tearDown() {
+        Device.waitUntil(15_000) { !RecentsCleaner.inProgress && !BlockAccessibilityService.stopInProgress }
+        if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
         Device.ui.pressHome()
     }
 
@@ -65,7 +67,7 @@ class S2BlockTest {
             }
             result != null && !RecentsCleaner.inProgress
         }
-        val recents = Device.shell("dumpsys activity recents").lines().count { "Recent #" in it && ":$contacts" in it }
+        val recents = Device.shell("dumpsys activity recents").lines().count { "Recent #" in it && contacts in it }
         Device.metric("FB-17: $result; карточек в недавних: $recents; окно=${BlockOverlay.visible}; состояние: ${Device.packageState(contacts)}")
         assertTrue("нет записи об уборке недавних: ${Device.describeScreen()}", result != null)
         assertTrue("карточка не убрана: $result", result!!.contains("карточка убрана"))

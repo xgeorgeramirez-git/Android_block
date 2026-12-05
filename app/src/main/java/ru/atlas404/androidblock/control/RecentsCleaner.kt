@@ -80,7 +80,13 @@ class RecentsCleaner(
         }
         val first = when (val p = pick) {
             is CardPick.Found -> p
-            is CardPick.Doubt -> return (if (p.reason == RecentsCard.NO_CARD) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: ${p.reason}"
+            is CardPick.Doubt -> {
+                // Данные для подгонки под прошивку: что было на экране недавних
+                val snap = describe()
+                ru.atlas404.androidblock.DebugLog.i("снимок недавних: $snap")
+                Diagnostics.log(EventType.RECENTS, "снимок недавних: $snap")
+                return (if (p.reason == RecentsCard.NO_CARD) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: ${p.reason}"
+            }
         }
         var card = first.card
         for (s in first.swipes) {
@@ -134,6 +140,36 @@ class RecentsCleaner(
             }
         }
         return out
+    }
+
+    /** Снимок экрана недавних для журнала: пакет и тип окна, надписи (t:) и описания (d:) с размерами. */
+    private fun describe(): String {
+        val sb = StringBuilder()
+        runCatching { service.windows }.getOrNull().orEmpty().forEach { w ->
+            val root = runCatching { w.root }.getOrNull() ?: return@forEach
+            if (root.packageName?.toString() == service.packageName) return@forEach
+            sb.append("[").append(root.packageName).append(" тип ").append(w.type).append("] ")
+            val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+            var seen = 0
+            var shown = 0
+            while (queue.isNotEmpty() && seen < MAX_NODES && shown < 30) {
+                val n = queue.removeFirst()
+                seen++
+                val t = n.text?.toString()?.takeIf { it.isNotBlank() }
+                val d = n.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                if (t != null || d != null) {
+                    val r = Rect().also(n::getBoundsInScreen)
+                    sb.append(n.className?.toString()?.substringAfterLast('.') ?: "?").append(' ')
+                    t?.let { sb.append("t:").append(it.take(30)).append(' ') }
+                    d?.let { sb.append("d:").append(it.take(30)).append(' ') }
+                    sb.append(r.width()).append('x').append(r.height()).append("; ")
+                    shown++
+                }
+                for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
+            }
+            sb.append("(узлов ").append(seen).append(") ")
+        }
+        return sb.toString().take(2000)
     }
 
     private fun chainOf(node: AccessibilityNodeInfo): List<Box> {

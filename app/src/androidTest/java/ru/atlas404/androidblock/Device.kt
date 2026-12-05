@@ -57,6 +57,17 @@ object Device {
         ui.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 10_000)
     }
 
+    /** Текст ниже края экрана (Compose не отдаёт невидимые узлы): листаем вниз, пока не появится. */
+    fun scrollToText(text: String, maxSwipes: Int = 6): Boolean {
+        repeat(maxSwipes) {
+            if (ui.findObject(By.textContains(text)) != null) return true
+            ui.swipe(ui.displayWidth / 2, ui.displayHeight * 3 / 4, ui.displayWidth / 2, ui.displayHeight / 4, 20)
+            ui.waitForIdle()
+            Thread.sleep(300)
+        }
+        return ui.findObject(By.textContains(text)) != null
+    }
+
     fun waitText(text: String, timeoutMs: Long = 10_000): Boolean =
         ui.wait(Until.hasObject(By.textContains(text)), timeoutMs) == true
 
