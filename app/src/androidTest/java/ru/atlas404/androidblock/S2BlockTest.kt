@@ -31,6 +31,8 @@ class S2BlockTest {
     @Before
     fun setUp() {
         TestState.clean()
+        // Каждый сценарий — с чистого листа: иначе уборка «пропущена» после соседнего сценария (20 с)
+        ru.atlas404.androidblock.control.RecentsTestHook.resetHistory = true
         Device.wakeAndUnlock()
         Device.enableA11y(true)
         assertTrue("служба не подключилась", Device.waitUntil(15_000) { BlockAccessibilityService.connected })
@@ -66,7 +68,9 @@ class S2BlockTest {
         Device.waitUntil(30_000) {
             kotlinx.coroutines.runBlocking {
                 val ev = Graph.events.recent(40)
-                result = ev.firstOrNull { it.type == "RECENTS" && it.details.startsWith(contacts) }?.details
+                result = ev.firstOrNull {
+                    it.type == "RECENTS" && it.details.startsWith(contacts) && !it.details.contains("пропущено") && !it.details.contains("снимок")
+                }?.details
                 fallback = ev.firstOrNull { it.type == "FORCE_STOP" && it.details.startsWith(contacts) }?.details
             }
             result != null && !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress
