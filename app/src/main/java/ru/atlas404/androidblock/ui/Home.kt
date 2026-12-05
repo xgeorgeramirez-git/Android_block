@@ -105,7 +105,7 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
             when {
-                journal -> JournalScreen(onBack = { journal = false })
+                journal -> JournalScreen(onBack = { journal = false }, onLeave = vm::expectReturnFromExternal)
                 fixing -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Title(stringResource(R.string.wizard_perm_title))
                     PermissionsList(onLeave = vm::expectReturnFromSettings, onState = { controlOn = it.a11y; adminOn = it.admin })

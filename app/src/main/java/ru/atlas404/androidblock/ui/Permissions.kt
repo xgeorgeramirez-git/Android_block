@@ -46,10 +46,18 @@ import kotlinx.coroutines.launch
 import ru.atlas404.androidblock.Graph
 import ru.atlas404.androidblock.R
 import ru.atlas404.androidblock.control.A11y
+import ru.atlas404.androidblock.domain.AutostartMode
+import ru.atlas404.androidblock.domain.AutostartStep
 
 enum class Vendor { XIAOMI, MEIZU, OTHER }
 
+/** Для S-сценариев: прошивка «как у Meizu» на эмуляторе (FB-12). В обычной работе — null. */
+object VendorOverride {
+    @Volatile var forced: Vendor? = null
+}
+
 fun vendor(): Vendor {
+    VendorOverride.forced?.let { return it }
     val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
     return when {
         listOf("xiaomi", "redmi", "poco").any { it in m } -> Vendor.XIAOMI
@@ -75,9 +83,22 @@ fun readPermState(context: Context, autostartAck: Boolean, recentsAck: Boolean):
     return PermState(A11y.isEnabled(context), ru.atlas404.androidblock.control.AdminReceiver.isActive(context), notif, battery, autostartAck, recentsAck)
 }
 
+/**
+ * FB-14: системные экраны из программы — отдельной задачей (NEW_TASK + NEW_DOCUMENT), не внутри задачи
+ * программы. Иначе в недавних видна задача программы, и смахивание её на Meizu останавливает программу
+ * вместе со службой контроля.
+ */
+fun outsideTask(intent: Intent): Intent = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+
 private fun Context.safeStart(intent: Intent, fallback: Intent? = null) {
-    val i = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { startActivity(i) }.onFailure { fallback?.let { f -> runCatching { startActivity(f.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
+    runCatching { startActivity(outsideTask(intent)) }.onFailure { fallback?.let { f -> runCatching { startActivity(outsideTask(f)) } } }
+}
+
+/** FB-12: какой шаг «Автозапуск» на этом телефоне (на Meizu Lucky 08 центра безопасности Flyme нет). */
+fun autostartMode(context: Context): AutostartMode {
+    val v = vendor()
+    val flymeSecurity = runCatching { context.packageManager.getPackageInfo("com.meizu.safe", 0) }.isSuccess
+    return AutostartStep.mode(xiaomi = v == Vendor.XIAOMI, meizu = v == Vendor.MEIZU, meizuSecurityCenter = flymeSecurity)
 }
 
 fun appDetailsIntent(context: Context) =
@@ -93,6 +114,7 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<PermState?>(null) }
     val vendor = remember { vendor() }
+    val autostart = remember { autostartMode(context) }
 
     fun refresh() {
         scope.launch {
@@ -144,6 +166,7 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
         }
         PermCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body), s.notifications) {
             Button(onClick = {
+                onLeave()
                 if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }) { Text(stringResource(R.string.perm_allow)) }
         }
@@ -156,7 +179,20 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
                 )
             }) { Text(stringResource(R.string.perm_open)) }
         }
-        if (vendor != Vendor.OTHER) {
+        if (autostart == AutostartMode.NONE_BACKGROUND_ONLY) {
+            // FB-12: на Meizu Lucky 08 автозапуска нет («Автозапуск» в «О приложении» — это ссылки по умолчанию);
+            // контроль поднимается после перезагрузки сам, если фон не ограничен
+            PermCard(
+                stringResource(R.string.perm_autostart_title),
+                stringResource(R.string.perm_autostart_body_meizu_none),
+                AutostartStep.done(autostart, s.battery, s.autostartAck),
+                okText = stringResource(R.string.perm_autostart_none_ok),
+            ) {
+                Button(onClick = { onLeave(); context.safeStart(appDetailsIntent(context)) }) {
+                    Text(stringResource(R.string.perm_autostart_open_background))
+                }
+            }
+        } else if (autostart != AutostartMode.NO_STEP) {
             val body = if (vendor == Vendor.XIAOMI) R.string.perm_autostart_body_xiaomi else R.string.perm_autostart_body_other
             PermCard(stringResource(R.string.perm_autostart_title), stringResource(body), s.autostartAck) {
                 Button(onClick = {
@@ -184,7 +220,14 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
 }
 
 @Composable
-private fun PermCard(title: String, body: String, ok: Boolean, optional: Boolean = false, actions: @Composable () -> Unit) {
+private fun PermCard(
+    title: String,
+    body: String,
+    ok: Boolean,
+    optional: Boolean = false,
+    okText: String? = null,
+    actions: @Composable () -> Unit,
+) {
     val neutral = Color(0xFF6B6B73)
     val badColor = if (optional) neutral else Color(0xFFB3261E)
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -202,13 +245,17 @@ private fun PermCard(title: String, body: String, ok: Boolean, optional: Boolean
                 Column(Modifier.padding(start = 12.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        stringResource(
-                            when {
-                                ok -> R.string.perm_ok
-                                optional -> R.string.perm_optional
-                                else -> R.string.perm_missing
-                            },
-                        ),
+                        if (ok && okText != null) {
+                            okText
+                        } else {
+                            stringResource(
+                                when {
+                                    ok -> R.string.perm_ok
+                                    optional -> R.string.perm_optional
+                                    else -> R.string.perm_missing
+                                },
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (ok) Color(0xFF2E7D32) else badColor,
                     )

@@ -42,7 +42,7 @@ import java.util.Locale
 
 /** Журнал для проверки (фидбек-раунд 1): события + запись экрана недавних, отправка текстом. */
 @Composable
-fun JournalScreen(onBack: () -> Unit) {
+fun JournalScreen(onBack: () -> Unit, onLeave: () -> Unit = {}) {
     val context = LocalContext.current
     var entries by remember { mutableStateOf<List<EventEntry>>(emptyList()) }
     var tick by remember { mutableIntStateOf(0) }
@@ -61,7 +61,8 @@ fun JournalScreen(onBack: () -> Unit) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "Журнал «Родительского контроля»")
                     .putExtra(Intent.EXTRA_TEXT, text)
-                context.startActivity(Intent.createChooser(send, context.getString(R.string.journal_share)))
+                onLeave()
+                context.startActivity(outsideTask(Intent.createChooser(send, context.getString(R.string.journal_share))))
             }) { Text(stringResource(R.string.journal_share)) }
         }
         val recording = Diagnostics.recording()

@@ -79,9 +79,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Программа снова на экране: окно «без PIN» после системных настроек закрывается. */
     fun onForeground() {
         keepSessionUntil = 0
+        leavingToExternal = false
+    }
+
+    /**
+     * FB-14: программа ушла на свой системный экран (настройки, окно администратора, «Поделиться») —
+     * её задачу не убирать, чтобы «Назад» вернул в программу. В остальных случаях при уходе задача
+     * программы удаляется из недавних (MainActivity.onStop).
+     */
+    @Volatile var leavingToExternal = false
+        private set
+
+    fun expectReturnFromExternal() {
+        leavingToExternal = true
     }
 
     fun expectReturnFromSettings() {
+        leavingToExternal = true
         keepSessionUntil = SystemClock.elapsedRealtime() + 5 * 60_000
         // R14: мама ушла в системные настройки из программы — Настройки не должны закрываться
         ParentModeRepo.start(getApplication(), "переход в настройки из Android_block")

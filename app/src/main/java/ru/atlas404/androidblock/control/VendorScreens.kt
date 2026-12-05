@@ -32,7 +32,7 @@ object VendorScreens {
         val pm = context.packageManager
         for (i in intents) {
             val resolved = runCatching { pm.resolveActivity(i, 0) }.getOrNull() ?: continue
-            val ok = runCatching { context.startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+            val ok = runCatching { context.startActivity(ru.atlas404.androidblock.ui.outsideTask(Intent(i))) }.isSuccess
             if (ok) {
                 Diagnostics.log(EventType.VENDOR, "$label: открыт ${resolved.activityInfo.packageName}/${resolved.activityInfo.name}")
                 return true

@@ -126,7 +126,7 @@ fun WizardScreen(vm: AppViewModel) {
             Title(stringResource(R.string.wizard_perm_title))
             Body(stringResource(R.string.wizard_perm_body))
             var a11y by remember { mutableStateOf(false) }
-            PermissionsList(onLeave = {}, onState = { a11y = it.a11y })
+            PermissionsList(onLeave = vm::expectReturnFromExternal, onState = { a11y = it.a11y })
             if (!a11y) ErrorText(stringResource(R.string.wizard_done_need_a11y))
             Button(onClick = { vm.wizardFinish() }, enabled = a11y) { Text(stringResource(R.string.wizard_done)) }
         }
