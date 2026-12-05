@@ -183,11 +183,12 @@ jobs:
             app/build/reports/androidTests/
           retention-days: 14
 
-  # Релиз — только когда зелёные и сборка, и S-сценарии на эмуляторе.
-  # Выпускается сам, если versionName в app/build.gradle.kts новый (релиза v<версия> ещё нет).
+  # Релиз — только по явному решению: сообщение коммита начинается с «release» (правило заказчика:
+  # не выпускать версию на каждое изменение) и зелёные сборка и S-сценарии.
+  # Публикуется, если релиза v<versionName> ещё нет.
   release:
     needs: [build, e2e]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
