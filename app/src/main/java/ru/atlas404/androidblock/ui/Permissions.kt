@@ -102,7 +102,10 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        if (vendor == Vendor.MEIZU) ru.atlas404.androidblock.control.VendorScreens.dumpCandidates(context)
+    }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     // FB-9: окно «Администратор устройства» открывается только «с ожиданием ответа» и без NEW_TASK —
@@ -164,7 +167,11 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
                             appDetailsIntent(context),
                         )
                     } else {
-                        context.safeStart(appDetailsIntent(context))
+                        // FB-12: на Meizu «Сведения о приложении» автозапуска не содержат — пробуем экраны Flyme
+                        val vs = ru.atlas404.androidblock.control.VendorScreens
+                        if (!vs.openFirst(context, vs.meizuAutostartIntents(context), "Автозапуск Meizu")) {
+                            context.safeStart(appDetailsIntent(context))
+                        }
                     }
                 }) { Text(stringResource(R.string.perm_open)) }
                 OutlinedButton(onClick = { scope.launch { Graph.security.setAck("autostart"); refresh() } }) {

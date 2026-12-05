@@ -65,6 +65,7 @@ object EventType {
     const val FORCE_STOP = "FORCE_STOP"
     const val BLOCK = "BLOCK"
     const val HEARTBEAT = "HEARTBEAT"
+    const val VENDOR = "VENDOR"
 }
 
 @Dao
