@@ -44,16 +44,10 @@ class RecentsCleaner(
     private val service: AccessibilityService,
     private val overlay: BlockOverlay,
 ) {
-    enum class Outcome { REMOVED, NO_CARD, DOUBT, NOT_REMOVED, SKIPPED }
+    /** NO_OVERLAY — окна блокировки уже нет (вперёд вышел звонок): ничего не делаем, «Остановить» тоже нет. */
+    enum class Outcome { REMOVED, NO_CARD, DOUBT, NOT_REMOVED, SKIPPED, NO_OVERLAY }
 
     private val lastAt = HashMap<String, Long>()
-
-    /** Ребёнок нажал «На рабочий стол», пока шла уборка: недавние закрыты — проверке карточки верить нельзя. */
-    @Volatile private var interrupted = false
-
-    fun interrupt() {
-        if (inProgress) interrupted = true
-    }
 
     /**
      * [labels] — названия приложения (уже без общих с другими приложениями), [recentsPackages] — пакеты,
@@ -72,15 +66,14 @@ class RecentsCleaner(
         }
         lastAt[pkg] = now
         inProgress = true
-        interrupted = false
         opened = false
         geometry = null
         val result = try {
             run(labels, recentsPackages + RecentsTestHook.extraPackages)
         } finally {
-            // Недавние открывали мы — вернуть на рабочий стол. Не нажимаем, если прервано или окна блокировки
-            // уже нет (вперёд вышел звонок — его «Домой» закрыл бы, AB-11)
-            if (opened && !interrupted && overlay.isShown) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            // Недавние открывали мы — вернуть на рабочий стол. Не нажимаем, если окна блокировки
+            // уже нет (вперёд вышел звонок — «Домой» закрыл бы его, AB-11)
+            if (opened && overlay.isShown) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             overlay.setPassThrough(false)
             inProgress = false
         }
@@ -97,7 +90,7 @@ class RecentsCleaner(
     private suspend fun run(labels: Set<String>, recentsPackages: Set<String>): Pair<Outcome, String> {
         if (labels.isEmpty()) return Outcome.DOUBT to "сомнение: название есть и у другого приложения — не трогаю"
         // Окна блокировки нет (например, вперёд вышел звонок) — недавние не открываем
-        if (!overlay.isShown) return Outcome.NOT_REMOVED to "окна блокировки нет — недавние не открываю"
+        if (!overlay.isShown) return Outcome.NO_OVERLAY to "окна блокировки нет — недавние не открываю"
         if (!openRecents()) return Outcome.NO_CARD to "недавние не открылись"
         opened = true
         val screen = screenBox()
@@ -108,7 +101,7 @@ class RecentsCleaner(
         val until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS
         while (SystemClock.elapsedRealtime() < until) {
             delay(READ_GAP_MS)
-            if (interrupted) return Outcome.NOT_REMOVED to "прервано"
+            if (!overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
             last = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
             val card = (last as? CardPick.Found)?.card
             if (card != null && card == prev) {
@@ -130,14 +123,13 @@ class RecentsCleaner(
         geometry = "карточка ${card.width}x${card.height} в (${card.left},${card.top}), экран ${screen.width}x${screen.height}, " +
             "жесты ${first.swipes.joinToString("+") { it.name.lowercase() }}"
         for (s in first.swipes) {
-            if (interrupted || !overlay.isShown) return Outcome.NOT_REMOVED to "прервано"
+            if (!overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
             if (!recentsActive(recentsPackages)) return Outcome.NOT_REMOVED to "недавние закрылись — не смахиваю"
             // Прямо перед жестом — карточка на том же месте (список не едет)
             val now = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
             if (now !is CardPick.Found || now.card != card) return Outcome.NOT_REMOVED to "карточка сдвинулась — не смахиваю"
             val ok = swipe(card, s, screen)
             delay(SETTLE_MS)
-            if (interrupted) return Outcome.NOT_REMOVED to "прервано"
             // Убрана — только если недавние ещё на экране и карточки нет в двух чтениях подряд
             val r1 = collect(labels, recentsPackages)
             delay(READ_GAP_MS)
@@ -282,7 +274,8 @@ class RecentsCleaner(
 
     companion object {
         private const val REPEAT_MS = 20_000L
-        private const val OPEN_WAIT_MS = 2_500L
+        /** Недавние на слабом телефоне открываются не сразу; ждём до 7 с (окно блокировки всё это время на экране). */
+        private const val OPEN_WAIT_MS = 7_000L
         private const val SETTLE_MS = 900L
         private const val READ_GAP_MS = 300L
         private const val GESTURE_MS = 250L

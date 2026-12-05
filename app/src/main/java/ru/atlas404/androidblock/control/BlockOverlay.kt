@@ -70,7 +70,7 @@ class BlockOverlay(
                     service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                     Unit
                 }
-                if (!defer(action)) action()
+                if (defer(action)) hintView?.text = service.getString(R.string.block_wait) else action()
             }
         }
         val pinBtn = Button(service).apply {
@@ -81,7 +81,7 @@ class BlockOverlay(
                     hide()
                     onEnterPin()
                 }
-                if (!defer(action)) action()
+                if (defer(action)) hintView?.text = service.getString(R.string.block_wait) else action()
             }
         }
         val layout = LinearLayout(service).apply {

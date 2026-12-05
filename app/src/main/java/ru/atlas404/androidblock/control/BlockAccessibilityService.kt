@@ -61,7 +61,8 @@ class BlockAccessibilityService : AccessibilityService() {
                 )
             },
             defer = { action ->
-                if (cleanupActive) {
+                // Отсрочка не дольше 15 с — окно нельзя «заклинить» (AB-10)
+                if (cleanupActive && SystemClock.elapsedRealtime() - cleanupSince < MAX_DEFER_MS) {
                     pendingOverlayAction = action
                     true
                 } else {
@@ -278,16 +279,24 @@ class BlockAccessibilityService : AccessibilityService() {
             )
         }.isSuccess
         if (!ok) performGlobalAction(GLOBAL_ACTION_HOME)
-        cleanupActive = true
+        markCleanupActive()
         settingsResetJob = scope.launch {
-            delay(SETTINGS_RESET_MS)
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            ru.atlas404.androidblock.Diagnostics.log(
-                EventType.SETTINGS_GUARD,
-                if (ok) "Настройки возвращены на главный экран" else "Настройки не удалось вернуть на главный экран",
-            )
-            settingsResetDone = SystemClock.elapsedRealtime()
-            scheduleCleanup(SETTINGS_PKG, fallback = false)
+            try {
+                delay(SETTINGS_RESET_MS)
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                ru.atlas404.androidblock.Diagnostics.log(
+                    EventType.SETTINGS_GUARD,
+                    if (ok) "Настройки возвращены на главный экран" else "Настройки не удалось вернуть на главный экран",
+                )
+                settingsResetDone = SystemClock.elapsedRealtime()
+                scheduleCleanup(SETTINGS_PKG, fallback = false)
+            } finally {
+                // Уборка не запланирована (сбой, отмена) — кнопки окна не должны ждать вечно
+                if (cleanupJob?.isActive != true) {
+                    cleanupActive = false
+                    runPendingOverlayAction()
+                }
+            }
         }
     }
 
@@ -312,7 +321,7 @@ class BlockAccessibilityService : AccessibilityService() {
     /** Очередь уборки: по одному приложению за раз, второе заблокированное не теряется (ревью 0.1.10, M1). */
     private fun scheduleCleanup(pkg: String, fallback: Boolean) {
         pendingCleanups[pkg] = (pendingCleanups[pkg] ?: false) || fallback
-        cleanupActive = true
+        markCleanupActive()
         if (cleanupJob?.isActive == true) return
         cleanupJob = scope.launch {
             try {
@@ -324,12 +333,15 @@ class BlockAccessibilityService : AccessibilityService() {
                         pendingCleanups.clear()
                         break
                     }
-                    cleanupActive = true
+                    markCleanupActive()
                     val outcome = recents.clean(p, recentsLabels(p), recentsPackages())
                     // Недавние закрыты — отложенная кнопка окна выполняется сразу, не дожидаясь «Остановить»
-                    cleanupActive = false
+                    // (флаг остаётся, если в очереди ещё приложения)
+                    cleanupActive = pendingCleanups.isNotEmpty()
                     runPendingOverlayAction()
-                    if (withFallback && outcome != RecentsCleaner.Outcome.REMOVED && outcome != RecentsCleaner.Outcome.SKIPPED) {
+                    val needFallback = outcome == RecentsCleaner.Outcome.NO_CARD || outcome == RecentsCleaner.Outcome.DOUBT ||
+                        outcome == RecentsCleaner.Outcome.NOT_REMOVED
+                    if (withFallback && needFallback) {
                         killInBackground(p)
                         forceStopViaSettings(p)
                         // «Остановить» тоже водит по экранам — следующую уборку только после него
@@ -343,11 +355,21 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Кнопка окна, нажатая во время уборки, — выполнить сейчас. */
+    private var cleanupSince = 0L
+
+    private fun markCleanupActive() {
+        if (!cleanupActive) cleanupSince = SystemClock.elapsedRealtime()
+        cleanupActive = true
+    }
+
+    /**
+     * Кнопка окна, нажатая во время уборки, — выполнить сейчас. Если окна уже нет (вперёд вышел звонок),
+     * действие сбрасывается: «Домой» закрыл бы звонок (AB-11, ревью 0.1.10).
+     */
     private fun runPendingOverlayAction() {
         val a = pendingOverlayAction ?: return
         pendingOverlayAction = null
-        a()
+        if (overlay.isShown) a()
     }
 
     /** Названия приложения для поиска карточки; общие с другим приложением — не годятся (сомнение). */
@@ -676,6 +698,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
         private const val CLEANUP_DELAY_MS = 700L
+        private const val MAX_DEFER_MS = 15_000L
         private const val SETTINGS_RESET_MS = 800L
         private const val SETTINGS_RESET_LOOP_MS = 2_000L
         private const val SETTINGS_PKG = "com.android.settings"
