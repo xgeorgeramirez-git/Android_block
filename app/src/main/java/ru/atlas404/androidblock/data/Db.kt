@@ -67,6 +67,8 @@ object EventType {
     const val HEARTBEAT = "HEARTBEAT"
     const val VENDOR = "VENDOR"
     const val HEAL = "HEAL"
+    /** FB-17: уборка карточки из недавних (результат). */
+    const val RECENTS = "RECENTS"
 }
 
 @Dao

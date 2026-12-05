@@ -98,6 +98,20 @@ class BlockOverlay(
         }
     }
 
+    /**
+     * FB-17: на время жеста в недавних окно пропускает касания насквозь (жест иначе попал бы в окно),
+     * но остаётся на экране — ребёнок видит надпись, а не недавние.
+     */
+    fun setPassThrough(on: Boolean) {
+        val view = root ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        if (flags == lp.flags) return
+        lp.flags = flags
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
     fun hide() {
         val view = root ?: return
         ru.atlas404.androidblock.DebugLog.i("окно блокировки скрыто")

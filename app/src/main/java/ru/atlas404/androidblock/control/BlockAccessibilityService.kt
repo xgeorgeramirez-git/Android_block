@@ -28,6 +28,7 @@ import ru.atlas404.androidblock.domain.Transition
 class BlockAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var overlay: BlockOverlay
+    private lateinit var recents: RecentsCleaner
     /** Предохранитель — свой для каждого приложения: пауза одного не снимает запрет с остальных (ревью M1). */
     private val loopGuards = HashMap<String, BlockLoopGuard>()
     private fun guard(pkg: String) = loopGuards.getOrPut(pkg) { BlockLoopGuard() }
@@ -48,6 +49,7 @@ class BlockAccessibilityService : AccessibilityService() {
             this,
             onButton = {
                 quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
+                recents.interrupt()
                 // ребёнок мог успеть открыть запрещённое в паузе — перепроверить после неё
                 scope.launch { delay(QUIET_MS + 100); checkAllWindows() }
             },
@@ -60,6 +62,7 @@ class BlockAccessibilityService : AccessibilityService() {
                 )
             },
         )
+        recents = RecentsCleaner(this, overlay)
         setupDone = runCatching { kotlinx.coroutines.runBlocking { Graph.security.isSetUp() } }.getOrDefault(false)
         scope.launch { Graph.security.observeSetUp().collect { setupDone = it } }
         refreshSnapshot(force = true)
@@ -215,6 +218,10 @@ class BlockAccessibilityService : AccessibilityService() {
 
     private fun evaluateGuard(pkg: String, eventTitle: String?): Boolean {
         if (stopping()) return false
+        // Окна этого приложения уже нет (ушли на рабочий стол, Настройки закрыты) — закрывать нечего
+        // (если список окон не прочитан — решаем как раньше, по надписям)
+        val wins = runCatching { windows }.getOrNull()
+        if (!wins.isNullOrEmpty() && !hasAppWindow(pkg)) return false
         // Заголовок — только из окна ЭТОГО пакета: в момент события активным может быть ещё рабочий стол
         // (S8 поймал «Home» вместо «Звук» — AB-20)
         val screen = screenFor(pkg, eventTitle)
@@ -230,10 +237,94 @@ class BlockAccessibilityService : AccessibilityService() {
         if (!overlay.isShown) {
             scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}» ${screen.className ?: ""} ${texts.take(6)}") }
         }
-        performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.showGuard()
+        if (pkg == SETTINGS_PKG) {
+            resetSettings()
+        } else {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            afterGuard(pkg)
+        }
         return true
     }
+
+    private var settingsResetAt = 0L
+
+    /**
+     * FB-16: закрытый раздел не должен оставлять Настройки «свёрнутыми» на нём — иначе любое следующее
+     * открытие Настроек возвращает в этот раздел и снова закрывается, разрешённые разделы недоступны.
+     * Задача Настроек открывается заново с главного экрана (CLEAR_TASK), затем — рабочий стол.
+     * Предохранитель: если сразу после сброса закрытым оказался и главный экран (прошивка назвала его
+     * иначе), второй раз не сбрасываем — иначе цикл.
+     */
+    private fun resetSettings() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - settingsResetAt < SETTINGS_RESET_LOOP_MS) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            ru.atlas404.androidblock.Diagnostics.log(EventType.SETTINGS_GUARD, "главный экран Настроек тоже закрыт — сброс пропущен")
+            return
+        }
+        settingsResetAt = now
+        val ok = runCatching {
+            startActivity(
+                Intent(android.provider.Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+        }.isSuccess
+        if (!ok) performGlobalAction(GLOBAL_ACTION_HOME)
+        scope.launch {
+            delay(SETTINGS_RESET_MS)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            ru.atlas404.androidblock.Diagnostics.log(
+                EventType.SETTINGS_GUARD,
+                if (ok) "Настройки возвращены на главный экран" else "Настройки не удалось вернуть на главный экран",
+            )
+            settingsResetDone = SystemClock.elapsedRealtime()
+            afterGuard(SETTINGS_PKG)
+        }
+    }
+
+    /** FB-17: закрытые Настройки / «Безопасность» не висят в недавних. Только недавние, без «Остановить». */
+    private fun afterGuard(pkg: String) {
+        if (cleanupJob?.isActive == true) return
+        cleanupJob = scope.launch {
+            delay(CLEANUP_DELAY_MS)
+            if (ParentModeRepo.isActive(this@BlockAccessibilityService)) return@launch
+            recents.clean(pkg, recentsLabels(pkg), recentsPackages())
+        }
+    }
+
+    private var cleanupJob: Job? = null
+
+    /**
+     * FB-17: после блокировки — убрать карточку запрещённого из недавних (на Meizu и в AOSP это
+     * заодно завершает приложение). Не вышло или сомнение — запасной путь: «Остановить» в «О приложении».
+     */
+    private fun afterBlock(pkg: String) {
+        if (cleanupJob?.isActive == true || stopping()) return
+        cleanupJob = scope.launch {
+            delay(CLEANUP_DELAY_MS)
+            if (ParentModeRepo.isActive(this@BlockAccessibilityService)) return@launch
+            val outcome = recents.clean(pkg, recentsLabels(pkg), recentsPackages())
+            if (outcome == RecentsCleaner.Outcome.REMOVED || outcome == RecentsCleaner.Outcome.SKIPPED) return@launch
+            killInBackground(pkg)
+            forceStopViaSettings(pkg)
+        }
+    }
+
+    /** Названия приложения для поиска карточки; общие с другим приложением — не годятся (сомнение). */
+    private suspend fun recentsLabels(pkg: String): Set<String> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val ctx = this@BlockAccessibilityService
+        val pm = ctx.packageManager
+        val activityLabel = runCatching {
+            pm.getLaunchIntentForPackage(pkg)?.let { pm.resolveActivity(it, 0)?.loadLabel(pm)?.toString() }
+        }.getOrNull()
+        val own = setOfNotNull(SystemPackages.label(ctx, pkg), activityLabel)
+        val apps = runCatching { SystemPackages.launchableApps(ctx) }.getOrDefault(emptyList()).map { it.packageName to it.label }
+        ru.atlas404.androidblock.domain.RecentsCard.labelsFor(pkg, own, apps)
+    }
+
+    /** Недавние показывает рабочий стол (Launcher3, Meizu, HyperOS) или системный интерфейс. */
+    private fun recentsPackages(): Set<String> = snapshot().launchers + "com.android.systemui"
 
     /**
      * Заголовок окна приложения [pkg] и надписи верхней четверти этого окна (AB-20).
@@ -313,8 +404,7 @@ class BlockAccessibilityService : AccessibilityService() {
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
         ru.atlas404.androidblock.Diagnostics.log(EventType.BLOCK, "$pkg${if (newLaunch) "" else " (проверка экрана)"}")
-        killInBackground(pkg)
-        forceStopViaSettings(pkg)
+        afterBlock(pkg)
         if (newLaunch) stuckCheck?.cancel()
         // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
         if (stuckCheck?.isActive != true) {
@@ -545,6 +635,14 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val FORCE_STOP_ENABLED = true
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
+        private const val CLEANUP_DELAY_MS = 700L
+        private const val SETTINGS_RESET_MS = 800L
+        private const val SETTINGS_RESET_LOOP_MS = 2_000L
+        private const val SETTINGS_PKG = "com.android.settings"
+
+        /** Для S-сценариев: когда Настройки последний раз возвращены на главный экран (FB-16). */
+        @Volatile var settingsResetDone = 0L
+            private set
 
         /** Для S-сценариев: служба подключена в этом процессе. */
         @Volatile var connected = false
