@@ -74,6 +74,7 @@ class RecentsCleaner(
         inProgress = true
         interrupted = false
         opened = false
+        geometry = null
         val result = try {
             run(labels, recentsPackages + RecentsTestHook.extraPackages)
         } finally {
@@ -83,11 +84,12 @@ class RecentsCleaner(
             overlay.setPassThrough(false)
             inProgress = false
         }
-        Diagnostics.log(EventType.RECENTS, "$pkg: ${result.second}")
+        Diagnostics.log(EventType.RECENTS, "$pkg: ${result.second}${geometry?.let { "; $it" } ?: ""}")
         return result.first
     }
 
     private var opened = false
+    private var geometry: String? = null
 
     private fun openRecents(): Boolean =
         RecentsTestHook.openRecents?.invoke() ?: service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
@@ -124,6 +126,9 @@ class RecentsCleaner(
             return (if (reason == RecentsCard.NO_CARD) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: $reason"
         }
         val card = first.card
+        // Для подгонки под прошивку: где карточка и какие жесты (в журнал вместе с итогом)
+        geometry = "карточка ${card.width}x${card.height} в (${card.left},${card.top}), экран ${screen.width}x${screen.height}, " +
+            "жесты ${first.swipes.joinToString("+") { it.name.lowercase() }}"
         for (s in first.swipes) {
             if (interrupted || !overlay.isShown) return Outcome.NOT_REMOVED to "прервано"
             if (!recentsActive(recentsPackages)) return Outcome.NOT_REMOVED to "недавние закрылись — не смахиваю"
