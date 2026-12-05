@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -14,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
 import ru.atlas404.androidblock.control.BlockOverlay
+import ru.atlas404.androidblock.control.RecentsCleaner
 
 /** S2: запрещённое приложение закрывается окном блокировки (FR-4, NFR-1). S3: лаунчер не блокируется (R8). */
 @RunWith(AndroidJUnit4::class)
@@ -55,22 +57,25 @@ class S2BlockTest {
         assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)
         Thread.sleep(500)
         assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
-        Device.click("На рабочий стол")
-        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
-        // FB-7: программа сама нажимает «Остановить» в сведениях о приложении
+        // FB-17: программа сама убирает карточку запрещённого из недавних (окно блокировки всё это время на экране)
         var result: String? = null
         Device.waitUntil(15_000) {
             result = kotlinx.coroutines.runBlocking {
-                Graph.events.recent(30).firstOrNull { it.type == "FORCE_STOP" && it.details.startsWith(contacts) }?.details
+                Graph.events.recent(30).firstOrNull { it.type == "RECENTS" && it.details.startsWith(contacts) }?.details
             }
-            result != null
+            result != null && !RecentsCleaner.inProgress
         }
-        val recents = Device.shell("dumpsys activity recents").lines().count { contacts in it && "Recent #" in it }
-        Device.metric("FB-7: $result; карточек в недавних: $recents; состояние: ${Device.packageState(contacts)}")
-        assertTrue("нет записи об остановке: ${Device.describeScreen()}", result != null)
-        assertTrue("остановка не удалась: $result", result!!.contains("остановлено"))
-        // Остановка не должна ломать приложение: после снятия запрета оно запускается как обычно.
-        // Сразу после остановки система ~20 с не даёт его запустить (замер 05.12) — повторяем запуск до 40 с.
+        val recents = Device.shell("dumpsys activity recents").lines().count { "Recent #" in it && ":$contacts" in it }
+        Device.metric("FB-17: $result; карточек в недавних: $recents; окно=${BlockOverlay.visible}; состояние: ${Device.packageState(contacts)}")
+        assertTrue("нет записи об уборке недавних: ${Device.describeScreen()}", result != null)
+        assertTrue("карточка не убрана: $result", result!!.contains("карточка убрана"))
+        assertEquals("карточка запрещённого осталась в недавних", 0, recents)
+        assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
+        assertNotEquals("после уборки на экране не рабочий стол", contacts, Device.ui.currentPackageName)
+        Device.click("На рабочий стол")
+        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        // Уборка не должна ломать приложение: после снятия запрета оно запускается как обычно
+        // (после принудительной остановки система до ~20 с не даёт его запустить — повторяем запуск до 40 с).
         kotlinx.coroutines.runBlocking { Graph.rules.setStatus(contacts, contacts, ru.atlas404.androidblock.data.AppStatus.FREE) }
         Thread.sleep(1_000)
         var opened = false
@@ -79,16 +84,16 @@ class S2BlockTest {
             Device.launchApp(contacts)
             opened = Device.waitUntil(8_000) { Device.ui.currentPackageName == contacts }
         }
-        Device.metric("FB-7 после остановки и снятия запрета: открылось=$opened")
-        assertTrue("после остановки разрешённое приложение не запускается: ${Device.describeScreen()}", opened)
+        Device.metric("FB-17 после уборки и снятия запрета: открылось=$opened")
+        assertTrue("после уборки разрешённое приложение не запускается: ${Device.describeScreen()}", opened)
         assertFalse("разрешённое приложение закрыто окном", BlockOverlay.visible)
     }
 
     /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */
     @Test
     fun rapidRelaunchesAreAllBlocked() {
-        // предыдущий сценарий мог запустить автоматическое «Остановить» — дождаться его конца и задержки после «Домой»
-        Device.waitUntil(15_000) { !BlockAccessibilityService.stopInProgress }
+        // предыдущий сценарий мог запустить уборку недавних или «Остановить» — дождаться их конца и задержки после «Домой»
+        Device.waitUntil(15_000) { !BlockAccessibilityService.stopInProgress && !RecentsCleaner.inProgress }
         Thread.sleep(6_000)
         TestState.block(contacts)
         Thread.sleep(500)
@@ -100,6 +105,8 @@ class S2BlockTest {
                 "запуск ${i + 1}: окно не появилось; ${Device.packageState(contacts)}; ${Device.describeScreen()}",
                 Device.waitUntil(12_000) { BlockOverlay.visible },
             )
+            // Пока идёт уборка недавних (FB-17), окно на время жеста пропускает касания — ждём её конца
+            Device.waitUntil(10_000) { !RecentsCleaner.inProgress && !BlockAccessibilityService.stopInProgress }
             Device.click("На рабочий стол")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
             Thread.sleep(1_500)

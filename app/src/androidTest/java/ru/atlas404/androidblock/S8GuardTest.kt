@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
 import ru.atlas404.androidblock.control.BlockOverlay
 import ru.atlas404.androidblock.control.ParentModeRepo
+import ru.atlas404.androidblock.control.RecentsCleaner
 
 /** R13/R14: Настройки по PIN, разделы персонализации открыты, «Ограничения сняты» открывает всё. */
 @RunWith(AndroidJUnit4::class)
@@ -31,6 +32,7 @@ class S8GuardTest {
 
     @After
     fun tearDown() {
+        Device.waitUntil(15_000) { !RecentsCleaner.inProgress }
         ParentModeRepo.stop(Device.context)
         if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
         Device.ui.pressHome()
@@ -55,6 +57,39 @@ class S8GuardTest {
         Thread.sleep(4_000)
         Device.metric("S8 звук: окно=${BlockOverlay.visible}; ${Device.describeScreen()}")
         assertFalse("звук закрыт, а должен быть открыт: ${Device.describeScreen()}", BlockOverlay.visible)
+    }
+
+    /**
+     * FB-16: закрытый раздел не оставляет Настройки «свёрнутыми» на нём. Повторное открытие Настроек
+     * как со значка (без сброса задачи) — главный экран, разрешённый раздел открывается.
+     */
+    @Test
+    fun closedSectionDoesNotStickSettings() {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        open(Settings.ACTION_DATE_SETTINGS)
+        assertTrue("дата и время открылись без PIN: ${Device.describeScreen()}", Device.waitUntil(6_000) { BlockOverlay.visible })
+        assertTrue("Настройки не возвращены на главный экран", Device.waitUntil(8_000) { BlockAccessibilityService.settingsResetDone > t0 })
+        // затем программа убирает карточку Настроек из недавних (FB-17) — дождаться конца
+        Device.waitUntil(15_000) { !RecentsCleaner.inProgress }
+        val events = kotlinx.coroutines.runBlocking {
+            Graph.events.recent(30).filter { it.type == "SETTINGS_GUARD" || it.type == "RECENTS" }.map { "${it.type} ${it.details}" }
+        }
+        Device.metric("FB-16: $events")
+        assertTrue("окно пропало до нажатия", BlockOverlay.visible)
+        Device.click("На рабочий стол")
+        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        Thread.sleep(1_500)
+        // Как со значка: MAIN/LAUNCHER выводит прежнюю задачу Настроек, если она есть
+        Device.launchApp("com.android.settings")
+        Thread.sleep(4_000)
+        Device.metric("FB-16 повторное открытие: окно=${BlockOverlay.visible}; ${Device.describeScreen()}")
+        assertFalse("Настройки снова открылись на закрытом разделе: ${Device.describeScreen()}", BlockOverlay.visible)
+        assertTrue("Настройки не на экране: ${Device.describeScreen()}", Device.ui.currentPackageName == "com.android.settings")
+        Device.click("Notifications")
+        Thread.sleep(4_000)
+        Device.screenshot("s08-settings-main-after-guard")
+        assertFalse("разрешённый раздел закрыт после закрытого: ${Device.describeScreen()}", BlockOverlay.visible)
+        assertTrue("раздел «Уведомления» не открылся: ${Device.describeScreen()}", Device.waitText("Notification", 3_000))
     }
 
     @Test
