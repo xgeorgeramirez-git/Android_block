@@ -90,7 +90,9 @@ class BlockAccessibilityService : AccessibilityService() {
             while (true) {
                 delay(POLL_MS)
                 if (!power.isInteractive || SystemClock.elapsedRealtime() < quietUntil) continue
-                val pkg = activeAppPackage() ?: continue
+                val pkg = activeAppPackage()
+                heartbeat(pkg)
+                pkg ?: continue
                 lastPollAt = System.currentTimeMillis()
                 if (pkg == packageName) continue
                 if (ParentModeRepo.isActive(this@BlockAccessibilityService)) {
@@ -104,6 +106,20 @@ class BlockAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private var lastHeartbeatAt = 0L
+
+    /** FB-13 (Meizu): раз в 2 минуты — «служба жива» и что на экране, чтобы по журналу видеть обрыв. */
+    private fun heartbeat(activePkg: String?) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHeartbeatAt < 120_000) return
+        lastHeartbeatAt = now
+        val windowsCount = runCatching { windows.size }.getOrDefault(-1)
+        ru.atlas404.androidblock.Diagnostics.log(
+            EventType.HEARTBEAT,
+            "служба жива; на экране: ${activePkg ?: "не видно"}; окон: $windowsCount; запрещённых: ${blocked.size}",
+        )
     }
 
     private fun activeAppPackage(): String? {
@@ -296,6 +312,7 @@ class BlockAccessibilityService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
+        ru.atlas404.androidblock.Diagnostics.log(EventType.BLOCK, "$pkg${if (newLaunch) "" else " (проверка экрана)"}")
         killInBackground(pkg)
         forceStopViaSettings(pkg)
         if (newLaunch) stuckCheck?.cancel()
@@ -332,11 +349,7 @@ class BlockAccessibilityService : AccessibilityService() {
         scope.launch {
             delay(800)
             val am = getSystemService(android.app.ActivityManager::class.java)
-            val before = runningPids(am, pkg)
             runCatching { am.killBackgroundProcesses(pkg) }
-            delay(500)
-            val after = runningPids(am, pkg)
-            ru.atlas404.androidblock.Diagnostics.log(EventType.KILL, "$pkg: процессов до $before, после $after")
         }
     }
 

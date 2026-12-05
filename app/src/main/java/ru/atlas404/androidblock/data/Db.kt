@@ -63,6 +63,8 @@ object EventType {
     const val KILL = "KILL"
     const val ADMIN = "ADMIN"
     const val FORCE_STOP = "FORCE_STOP"
+    const val BLOCK = "BLOCK"
+    const val HEARTBEAT = "HEARTBEAT"
 }
 
 @Dao
