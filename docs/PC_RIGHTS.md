@@ -18,7 +18,7 @@ adb devices
 adb shell pm grant ru.atlas404.androidblock android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys deviceidle whitelist +ru.atlas404.androidblock & adb shell cmd appops set ru.atlas404.androidblock RUN_ANY_IN_BACKGROUND allow & adb shell cmd appops set ru.atlas404.androidblock RUN_IN_BACKGROUND allow & adb shell cmd appops set ru.atlas404.androidblock 10008 allow
 ```
-Последняя команда на Meizu может написать «Unknown operation» про 10008 — это нормально (10008 — автозапуск Xiaomi).
+Последняя команда на Meizu пишет «Unknown operation» или «IllegalArgumentException: Bad operation #10008» — это нормально (10008 — автозапуск Xiaomi). Проверено на Meizu Lucky 08 05.12.2026: остальные права выданы.
 
 ## Если не получается (проверено на Xiaomi 05.12.2026)
 - `SecurityException ... GRANT_RUNTIME_PERMISSIONS` — не включён (или не применился) «Отладка по USB (Настройки безопасности)». Включить, перезагрузить телефон, проверить: `adb shell getprop persist.security.adbinput` должно дать `1`.
