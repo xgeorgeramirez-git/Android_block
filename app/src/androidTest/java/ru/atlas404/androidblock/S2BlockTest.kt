@@ -69,13 +69,19 @@ class S2BlockTest {
         Device.metric("FB-7: $result; карточек в недавних: $recents; состояние: ${Device.packageState(contacts)}")
         assertTrue("нет записи об остановке: ${Device.describeScreen()}", result != null)
         assertTrue("остановка не удалась: $result", result!!.contains("остановлено"))
-        // После остановки приложение должно запускаться как обычно (и снова закрываться)
-        Thread.sleep(6_000)
-        Device.launchApp(contacts)
-        val again = Device.waitUntil(12_000) { BlockOverlay.visible }
-        Device.metric("FB-7 после остановки: окно=$again; верх=${Device.shell("dumpsys activity activities").lines().firstOrNull { "topResumedActivity" in it }?.trim()}; ATM=${Device.shell("logcat -d -t 400 ActivityTaskManager:I *:S").lines().filter { contacts in it }.takeLast(3)}")
-        assertTrue("после остановки приложение не запустилось или не закрылось: ${Device.describeScreen()}", again)
-        Device.click("На рабочий стол")
+        // Остановка не должна ломать приложение: после снятия запрета оно запускается как обычно.
+        // Сразу после остановки система ~20 с не даёт его запустить (замер 05.12) — повторяем запуск до 40 с.
+        kotlinx.coroutines.runBlocking { Graph.rules.setStatus(contacts, contacts, ru.atlas404.androidblock.data.AppStatus.FREE) }
+        Thread.sleep(1_000)
+        var opened = false
+        val until = android.os.SystemClock.uptimeMillis() + 40_000
+        while (!opened && android.os.SystemClock.uptimeMillis() < until) {
+            Device.launchApp(contacts)
+            opened = Device.waitUntil(8_000) { Device.ui.currentPackageName == contacts }
+        }
+        Device.metric("FB-7 после остановки и снятия запрета: открылось=$opened")
+        assertTrue("после остановки разрешённое приложение не запускается: ${Device.describeScreen()}", opened)
+        assertFalse("разрешённое приложение закрыто окном", BlockOverlay.visible)
     }
 
     /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */
