@@ -179,13 +179,7 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
                 }
             }
         }
-        if (vendor == Vendor.XIAOMI) {
-            PermCard(stringResource(R.string.perm_pin_recents_title), stringResource(R.string.perm_pin_recents_body), s.recentsAck) {
-                OutlinedButton(onClick = { scope.launch { Graph.security.setAck("recents"); refresh() } }) {
-                    Text(stringResource(R.string.perm_i_did))
-                }
-            }
-        }
+        // FB-1/FB-13: карточки программы в недавних нет — шаг «Закрепить в недавних» не нужен
     }
 }
 

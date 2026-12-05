@@ -51,6 +51,8 @@
     <string name="admin_explanation">Нужно, чтобы ребёнок не мог удалить программу родительского контроля.</string>
     <string name="admin_disable_warning">Если снять защиту, ребёнок сможет удалить программу. Об этом будет запись в журнале.</string>
     <string name="status_admin_ok">✓ Защита от удаления включена</string>
+    <string name="status_rights_ok">✓ Права с компьютера выданы — контроль включается сам</string>
+    <string name="status_rights_off">Права с компьютера не выданы — после остановки контроль нужно включать вручную</string>
     <string name="status_admin_off">✗ Защита от удаления выключена — программу можно удалить</string>
     <string name="perm_notif_title">Уведомления</string>
     <string name="perm_notif_body">Чтобы программа могла сообщить, если контроль выключится.</string>

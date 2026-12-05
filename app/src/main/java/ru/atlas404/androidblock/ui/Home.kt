@@ -244,6 +244,7 @@ private fun ControlStatus() {
         if (svc.connected && svc.lastPollAt > 0) add(stringResource(R.string.status_last_check, fmt.format(java.util.Date(svc.lastPollAt))))
         add(stringResource(if (ru.atlas404.androidblock.control.ControlService.running) R.string.status_fgs_ok else R.string.status_fgs_off))
         add(stringResource(if (remember(tick) { ru.atlas404.androidblock.control.AdminReceiver.isActive(context) }) R.string.status_admin_ok else R.string.status_admin_off))
+        add(stringResource(if (remember(tick) { ru.atlas404.androidblock.control.A11yHealer.hasRights(context) }) R.string.status_rights_ok else R.string.status_rights_off))
     }
     val good = enabled && svc.connected
     Column(

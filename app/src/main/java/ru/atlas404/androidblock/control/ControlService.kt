@@ -147,6 +147,7 @@ object Watchdog {
     suspend fun check(context: Context) {
         Graph.init(context)
         if (!Graph.security.isSetUp()) return
+        A11yHealer.heal(context, "сторож")
         val now = A11y.isEnabled(context)
         when (ControlTransition.of(previous(context), now)) {
             Transition.TURNED_OFF -> Graph.events.add(EventType.CONTROL_OFF, "сторож")

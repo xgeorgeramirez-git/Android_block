@@ -57,7 +57,25 @@ class S2BlockTest {
         assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
         Device.click("На рабочий стол")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
-        // FB-7 (автоматическое «Остановить») выключено в 0.1.8 — проверка вернётся вместе с функцией
+        // FB-7: программа сама нажимает «Остановить» в сведениях о приложении
+        var result: String? = null
+        Device.waitUntil(15_000) {
+            result = kotlinx.coroutines.runBlocking {
+                Graph.events.recent(30).firstOrNull { it.type == "FORCE_STOP" && it.details.startsWith(contacts) }?.details
+            }
+            result != null
+        }
+        val recents = Device.shell("dumpsys activity recents").lines().count { contacts in it && "Recent #" in it }
+        Device.metric("FB-7: $result; карточек в недавних: $recents; состояние: ${Device.packageState(contacts)}")
+        assertTrue("нет записи об остановке: ${Device.describeScreen()}", result != null)
+        assertTrue("остановка не удалась: $result", result!!.contains("остановлено"))
+        // После остановки приложение должно запускаться как обычно (и снова закрываться)
+        Thread.sleep(6_000)
+        Device.launchApp(contacts)
+        val again = Device.waitUntil(12_000) { BlockOverlay.visible }
+        Device.metric("FB-7 после остановки: окно=$again; верх=${Device.shell("dumpsys activity activities").lines().firstOrNull { "topResumedActivity" in it }?.trim()}; ATM=${Device.shell("logcat -d -t 400 ActivityTaskManager:I *:S").lines().filter { contacts in it }.takeLast(3)}")
+        assertTrue("после остановки приложение не запустилось или не закрылось: ${Device.describeScreen()}", again)
+        Device.click("На рабочий стол")
     }
 
     /** Ревью M1, N1: частые повторные запуски не включают паузу — каждый заблокирован. */

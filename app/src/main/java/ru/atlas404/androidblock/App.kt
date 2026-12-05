@@ -2,6 +2,7 @@ package ru.atlas404.androidblock
 
 import android.app.Application
 import android.content.Context
+import kotlinx.coroutines.launch
 import ru.atlas404.androidblock.control.Watchdog
 import ru.atlas404.androidblock.data.AppDatabase
 import ru.atlas404.androidblock.data.EventLog
@@ -38,5 +39,9 @@ class App : Application() {
         Graph.init(this)
         Diagnostics.onProcessStart(this)
         Watchdog.schedule(this)
+        // R15: процесс запустился (загрузка, открытие, сторож) — проверить, что контроль включён и подключён
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            ru.atlas404.androidblock.control.A11yHealer.heal(this@App, "запуск программы")
+        }
     }
 }

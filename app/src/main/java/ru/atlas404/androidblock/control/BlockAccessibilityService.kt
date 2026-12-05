@@ -364,8 +364,6 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun stopping() = stopTarget != null
 
     private fun forceStopViaSettings(pkg: String) {
-        // FB-7 выключено до выяснения: на эмуляторе после автоматической остановки приложение переставало
-        // запускаться (S2 rapidRelaunches), а кнопка на Android 14 — блок «значок+подпись». Ruling в plans/2026-12-04-FB1.md.
         if (!FORCE_STOP_ENABLED) return
         val now = SystemClock.elapsedRealtime()
         if (stopTarget != null) return
@@ -408,9 +406,11 @@ class BlockAccessibilityService : AccessibilityService() {
             val btn = roots.firstNotNullOfOrNull { findNode(it) { n -> texts.isStop(n.text) || texts.isStop(n.contentDescription) } } ?: return
             val target = clickableOf(btn)
             if (target == null || !target.isEnabled) return finishStop(pkg, "уже остановлено")
-            // Защита: кликаемый узел не должен быть контейнером с другими кнопками (нажали бы не то)
-            if (target != btn && target.childCount > 1) {
-                return finishStop(pkg, "кнопка внутри общего контейнера — не нажимаю: ${target.className}")
+            // Защита: в нажимаемом блоке не должно быть других надписей, кроме «Остановить» (значок+подпись — можно;
+            // панель с «Удалить»/«Отключить» — нельзя)
+            val foreign = subtreeTexts(target).filterNot { texts.isStop(it) }
+            if (foreign.isNotEmpty()) {
+                return finishStop(pkg, "рядом с «Остановить» другие кнопки $foreign — не нажимаю")
             }
             stopClickedBounds = android.graphics.Rect().also(target::getBoundsInScreen)
             target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -450,6 +450,19 @@ class BlockAccessibilityService : AccessibilityService() {
             for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
         }
         return null
+    }
+
+    private fun subtreeTexts(root: AccessibilityNodeInfo): List<String> {
+        val out = ArrayList<String>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 50) {
+            val n = queue.removeFirst()
+            seen++
+            n.text?.toString()?.takeIf { it.isNotBlank() }?.let(out::add)
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
+        }
+        return out
     }
 
     private fun clickableOf(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -508,6 +521,12 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         Watchdog.rememberState(this, enabled = false)
         Notifications.showControlOff(this)
+        // R15: служба отключена (выключили в настройках или система) — включить обратно, если есть права
+        val app = applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            delay(3_000)
+            A11yHealer.heal(app, "служба была отключена")
+        }
         return super.onUnbind(intent)
     }
 
@@ -523,7 +542,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val POLL_MS = 1_500L
         private const val GUARD_SETTLE_MS = 700L
         private const val STOP_TIMEOUT_MS = 10_000L
-        private const val FORCE_STOP_ENABLED = false
+        private const val FORCE_STOP_ENABLED = true
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
 
