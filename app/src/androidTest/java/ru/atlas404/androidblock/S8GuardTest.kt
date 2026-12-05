@@ -13,7 +13,6 @@ import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
 import ru.atlas404.androidblock.control.BlockOverlay
 import ru.atlas404.androidblock.control.ParentModeRepo
-import ru.atlas404.androidblock.control.RecentsCleaner
 
 /** R13/R14: Настройки по PIN, разделы персонализации открыты, «Ограничения сняты» открывает всё. */
 @RunWith(AndroidJUnit4::class)
@@ -32,7 +31,7 @@ class S8GuardTest {
 
     @After
     fun tearDown() {
-        Device.waitUntil(15_000) { !RecentsCleaner.inProgress }
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
         ParentModeRepo.stop(Device.context)
         if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
         Device.ui.pressHome()
@@ -70,7 +69,7 @@ class S8GuardTest {
         assertTrue("дата и время открылись без PIN: ${Device.describeScreen()}", Device.waitUntil(6_000) { BlockOverlay.visible })
         assertTrue("Настройки не возвращены на главный экран", Device.waitUntil(8_000) { BlockAccessibilityService.settingsResetDone > t0 })
         // затем программа убирает карточку Настроек из недавних (FB-17) — дождаться конца
-        Device.waitUntil(15_000) { !RecentsCleaner.inProgress }
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
         val events = kotlinx.coroutines.runBlocking {
             Graph.events.recent(30).filter { it.type == "SETTINGS_GUARD" || it.type == "RECENTS" }.map { "${it.type} ${it.details}" }
         }

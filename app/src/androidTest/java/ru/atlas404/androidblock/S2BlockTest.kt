@@ -15,7 +15,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
 import ru.atlas404.androidblock.control.BlockOverlay
-import ru.atlas404.androidblock.control.RecentsCleaner
 
 /** S2: запрещённое приложение закрывается окном блокировки (FR-4, NFR-1). S3: лаунчер не блокируется (R8). */
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +38,7 @@ class S2BlockTest {
 
     @After
     fun tearDown() {
-        Device.waitUntil(15_000) { !RecentsCleaner.inProgress && !BlockAccessibilityService.stopInProgress }
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
         Device.ui.pressHome()
     }
@@ -59,21 +58,29 @@ class S2BlockTest {
         assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)
         Thread.sleep(500)
         assertNotEquals("запрещённое приложение на экране", contacts, Device.ui.currentPackageName)
-        // FB-17: программа сама убирает карточку запрещённого из недавних (окно блокировки всё это время на экране)
+        // FB-17: после блокировки программа убирает карточку из недавних; Pixel Launcher эмулятора карточки
+        // не показывает (смахивание проверяет S11 на экране «недавних» как у Meizu) — здесь проверяем, что
+        // уборка прошла и при неудаче включился запасной путь «Остановить»
         var result: String? = null
-        Device.waitUntil(15_000) {
-            result = kotlinx.coroutines.runBlocking {
-                Graph.events.recent(30).firstOrNull { it.type == "RECENTS" && it.details.startsWith(contacts) }?.details
+        var fallback: String? = null
+        Device.waitUntil(30_000) {
+            kotlinx.coroutines.runBlocking {
+                val ev = Graph.events.recent(40)
+                result = ev.firstOrNull { it.type == "RECENTS" && it.details.startsWith(contacts) }?.details
+                fallback = ev.firstOrNull { it.type == "FORCE_STOP" && it.details.startsWith(contacts) }?.details
             }
-            result != null && !RecentsCleaner.inProgress
+            result != null && !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress
         }
         val recents = Device.shell("dumpsys activity recents").lines().count { "Recent #" in it && contacts in it }
-        Device.metric("FB-17: $result; карточек в недавних: $recents; окно=${BlockOverlay.visible}; состояние: ${Device.packageState(contacts)}")
+        Device.metric("FB-17: $result; запасной путь: $fallback; карточек в недавних: $recents; окно=${BlockOverlay.visible}; состояние: ${Device.packageState(contacts)}")
         assertTrue("нет записи об уборке недавних: ${Device.describeScreen()}", result != null)
-        assertTrue("карточка не убрана: $result", result!!.contains("карточка убрана"))
-        assertEquals("карточка запрещённого осталась в недавних", 0, recents)
+        if (result?.contains("карточка убрана") == true) {
+            assertEquals("карточка запрещённого осталась в недавних", 0, recents)
+        } else {
+            assertTrue("карточка не убрана, а запасной путь «Остановить» не запускался: $result", fallback != null)
+        }
         assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
-        assertNotEquals("после уборки на экране не рабочий стол", contacts, Device.ui.currentPackageName)
+        assertNotEquals("после уборки на экране запрещённое", contacts, Device.ui.currentPackageName)
         Device.click("На рабочий стол")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
         // Уборка не должна ломать приложение: после снятия запрета оно запускается как обычно
@@ -95,20 +102,23 @@ class S2BlockTest {
     @Test
     fun rapidRelaunchesAreAllBlocked() {
         // предыдущий сценарий мог запустить уборку недавних или «Остановить» — дождаться их конца и задержки после «Домой»
-        Device.waitUntil(15_000) { !BlockAccessibilityService.stopInProgress && !RecentsCleaner.inProgress }
+        Device.waitUntil(30_000) { !BlockAccessibilityService.stopInProgress && !BlockAccessibilityService.cleanupActive }
         Thread.sleep(6_000)
         TestState.block(contacts)
         Thread.sleep(500)
         // После «Домой» Android до 5 с откладывает запуск приложений из фона (app switch delay),
         // поэтому ждём до 12 с; пауза 1,5 с между запусками — быстрее ребёнок не успеет (урок AB-15)
         repeat(6) { i ->
-            Device.launchApp(contacts)
-            assertTrue(
-                "запуск ${i + 1}: окно не появилось; ${Device.packageState(contacts)}; ${Device.describeScreen()}",
-                Device.waitUntil(12_000) { BlockOverlay.visible },
-            )
-            // Пока идёт уборка недавних (FB-17), окно на время жеста пропускает касания — ждём её конца
-            Device.waitUntil(10_000) { !RecentsCleaner.inProgress && !BlockAccessibilityService.stopInProgress }
+            // После «Остановить» (запасной путь FB-17) система до ~20 с не запускает приложение — первый запуск ждём дольше
+            var shown = false
+            val until = android.os.SystemClock.uptimeMillis() + if (i == 0) 35_000 else 12_000
+            while (!shown && android.os.SystemClock.uptimeMillis() < until) {
+                Device.launchApp(contacts)
+                shown = Device.waitUntil(12_000) { BlockOverlay.visible }
+            }
+            assertTrue("запуск ${i + 1}: окно не появилось; ${Device.packageState(contacts)}; ${Device.describeScreen()}", shown)
+            // Пока идёт уборка недавних (FB-17), кнопка окна откладывается — ждём её конца
+            Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
             Device.click("На рабочий стол")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
             Thread.sleep(1_500)
