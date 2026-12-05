@@ -21,6 +21,11 @@ class BlockOverlay(
     private val onButton: () -> Unit,
     /** «Ввести PIN» на окне защищённых Настроек (R13). */
     private val onEnterPin: () -> Unit = {},
+    /**
+     * FB-17: пока программа убирает карточку из недавних, нажатие кнопки откладывается до конца уборки
+     * (окно остаётся, потом действие выполняется). true — действие отложено.
+     */
+    private val defer: (action: () -> Unit) -> Boolean = { false },
 ) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: View? = null
@@ -59,17 +64,24 @@ class BlockOverlay(
         val button = Button(service).apply {
             this.text = service.getString(R.string.block_to_home)
             setOnClickListener {
-                hide()
-                onButton()
-                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                val action = {
+                    hide()
+                    onButton()
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                    Unit
+                }
+                if (!defer(action)) action()
             }
         }
         val pinBtn = Button(service).apply {
             this.text = service.getString(R.string.guard_enter_pin)
             visibility = if (pin) View.VISIBLE else View.GONE
             setOnClickListener {
-                hide()
-                onEnterPin()
+                val action = {
+                    hide()
+                    onEnterPin()
+                }
+                if (!defer(action)) action()
             }
         }
         val layout = LinearLayout(service).apply {

@@ -78,6 +78,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Программа снова на экране: окно «без PIN» после системных настроек закрывается. */
     fun onForeground() {
+        // Окно «без PIN» после системных настроек — 5 минут; вернулись позже — снова PIN
+        // (раньше окно лишь сбрасывалось, и экран оставался открытым — ревью 0.1.10, P1)
+        val s = _screen.value
+        if (keepSessionUntil != 0L && SystemClock.elapsedRealtime() > keepSessionUntil && (s == Screen.Home || s == Screen.Recovery)) {
+            _screen.value = Screen.Pin
+        }
         keepSessionUntil = 0
         leavingToExternal = false
     }

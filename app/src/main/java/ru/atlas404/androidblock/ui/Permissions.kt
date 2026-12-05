@@ -166,7 +166,6 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
         }
         PermCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body), s.notifications) {
             Button(onClick = {
-                onLeave()
                 if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }) { Text(stringResource(R.string.perm_allow)) }
         }

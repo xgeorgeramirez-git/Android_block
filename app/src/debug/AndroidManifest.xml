@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Только отладочная сборка (S-сценарии): экран «недавних» по образцу Meizu. В выпуск не попадает. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".FakeRecentsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="ru.atlas404.androidblock.fakerecents"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
+</manifest>

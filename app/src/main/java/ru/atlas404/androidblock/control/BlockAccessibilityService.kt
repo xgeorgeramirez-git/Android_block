@@ -49,7 +49,6 @@ class BlockAccessibilityService : AccessibilityService() {
             this,
             onButton = {
                 quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
-                recents.interrupt()
                 // ребёнок мог успеть открыть запрещённое в паузе — перепроверить после неё
                 scope.launch { delay(QUIET_MS + 100); checkAllWindows() }
             },
@@ -60,6 +59,14 @@ class BlockAccessibilityService : AccessibilityService() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         .putExtra(ru.atlas404.androidblock.MainActivity.EXTRA_PARENT_UNLOCK, true),
                 )
+            },
+            defer = { action ->
+                if (cleanupActive) {
+                    pendingOverlayAction = action
+                    true
+                } else {
+                    false
+                }
             },
         )
         recents = RecentsCleaner(this, overlay)
@@ -271,7 +278,8 @@ class BlockAccessibilityService : AccessibilityService() {
             )
         }.isSuccess
         if (!ok) performGlobalAction(GLOBAL_ACTION_HOME)
-        scope.launch {
+        cleanupActive = true
+        settingsResetJob = scope.launch {
             delay(SETTINGS_RESET_MS)
             performGlobalAction(GLOBAL_ACTION_HOME)
             ru.atlas404.androidblock.Diagnostics.log(
@@ -279,36 +287,67 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (ok) "Настройки возвращены на главный экран" else "Настройки не удалось вернуть на главный экран",
             )
             settingsResetDone = SystemClock.elapsedRealtime()
-            afterGuard(SETTINGS_PKG)
+            scheduleCleanup(SETTINGS_PKG, fallback = false)
         }
     }
+
+    private var settingsResetJob: Job? = null
 
     /** FB-17: закрытые Настройки / «Безопасность» не висят в недавних. Только недавние, без «Остановить». */
-    private fun afterGuard(pkg: String) {
-        if (cleanupJob?.isActive == true) return
-        cleanupJob = scope.launch {
-            delay(CLEANUP_DELAY_MS)
-            if (ParentModeRepo.isActive(this@BlockAccessibilityService)) return@launch
-            recents.clean(pkg, recentsLabels(pkg), recentsPackages())
-        }
-    }
-
-    private var cleanupJob: Job? = null
+    private fun afterGuard(pkg: String) = scheduleCleanup(pkg, fallback = false)
 
     /**
      * FB-17: после блокировки — убрать карточку запрещённого из недавних (на Meizu и в AOSP это
      * заодно завершает приложение). Не вышло или сомнение — запасной путь: «Остановить» в «О приложении».
      */
     private fun afterBlock(pkg: String) {
-        if (cleanupJob?.isActive == true || stopping()) return
+        if (stopping()) return
+        scheduleCleanup(pkg, fallback = true)
+    }
+
+    private var cleanupJob: Job? = null
+    private val pendingCleanups = LinkedHashMap<String, Boolean>()
+    private var pendingOverlayAction: (() -> Unit)? = null
+
+    /** Очередь уборки: по одному приложению за раз, второе заблокированное не теряется (ревью 0.1.10, M1). */
+    private fun scheduleCleanup(pkg: String, fallback: Boolean) {
+        pendingCleanups[pkg] = (pendingCleanups[pkg] ?: false) || fallback
+        cleanupActive = true
+        if (cleanupJob?.isActive == true) return
         cleanupJob = scope.launch {
-            delay(CLEANUP_DELAY_MS)
-            if (ParentModeRepo.isActive(this@BlockAccessibilityService)) return@launch
-            val outcome = recents.clean(pkg, recentsLabels(pkg), recentsPackages())
-            if (outcome == RecentsCleaner.Outcome.REMOVED || outcome == RecentsCleaner.Outcome.SKIPPED) return@launch
-            killInBackground(pkg)
-            forceStopViaSettings(pkg)
+            try {
+                delay(CLEANUP_DELAY_MS)
+                while (pendingCleanups.isNotEmpty()) {
+                    val p = pendingCleanups.keys.first()
+                    val withFallback = pendingCleanups.remove(p) == true
+                    if (ParentModeRepo.isActive(this@BlockAccessibilityService)) {
+                        pendingCleanups.clear()
+                        break
+                    }
+                    cleanupActive = true
+                    val outcome = recents.clean(p, recentsLabels(p), recentsPackages())
+                    // Недавние закрыты — отложенная кнопка окна выполняется сразу, не дожидаясь «Остановить»
+                    cleanupActive = false
+                    runPendingOverlayAction()
+                    if (withFallback && outcome != RecentsCleaner.Outcome.REMOVED && outcome != RecentsCleaner.Outcome.SKIPPED) {
+                        killInBackground(p)
+                        forceStopViaSettings(p)
+                        // «Остановить» тоже водит по экранам — следующую уборку только после него
+                        while (stopTarget != null) delay(250)
+                    }
+                }
+            } finally {
+                cleanupActive = false
+                runPendingOverlayAction()
+            }
         }
+    }
+
+    /** Кнопка окна, нажатая во время уборки, — выполнить сейчас. */
+    private fun runPendingOverlayAction() {
+        val a = pendingOverlayAction ?: return
+        pendingOverlayAction = null
+        a()
     }
 
     /** Названия приложения для поиска карточки; общие с другим приложением — не годятся (сомнение). */
@@ -622,6 +661,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         connected = false
+        cleanupActive = false
         if (::overlay.isInitialized) overlay.hide()
         scope.cancel()
         super.onDestroy()
@@ -639,6 +679,10 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val SETTINGS_RESET_MS = 800L
         private const val SETTINGS_RESET_LOOP_MS = 2_000L
         private const val SETTINGS_PKG = "com.android.settings"
+
+        /** Уборка недавних запланирована или идёт (FB-17); кнопки окна в это время откладываются. Для S-сценариев тоже. */
+        @Volatile var cleanupActive = false
+            private set
 
         /** Для S-сценариев: когда Настройки последний раз возвращены на главный экран (FB-16). */
         @Volatile var settingsResetDone = 0L

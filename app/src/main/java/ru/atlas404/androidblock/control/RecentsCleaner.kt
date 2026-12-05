@@ -8,8 +8,10 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import ru.atlas404.androidblock.Diagnostics
 import ru.atlas404.androidblock.data.EventType
 import ru.atlas404.androidblock.domain.Box
@@ -26,6 +28,18 @@ import kotlin.coroutines.resume
  * На Meizu и в AOSP смахивание карточки ещё и завершает приложение — «Остановить» тогда не нужно.
  * Решение, какую карточку смахнуть, — в [RecentsCard] (при сомнении — ничего).
  */
+/**
+ * Для S-сценариев: эмулятор (Pixel Launcher) не показывает карточки недавних службам спецвозможностей,
+ * поэтому тест открывает свой экран «недавних», устроенный как у Meizu (карточка = рамка с названием).
+ * В обычной работе — пусто.
+ */
+object RecentsTestHook {
+    @Volatile var openRecents: (() -> Boolean)? = null
+    @Volatile var extraPackages: Set<String> = emptySet()
+    /** Забыть, какие приложения недавно убирали (каждый сценарий начинает с чистого листа). */
+    @Volatile var resetHistory = false
+}
+
 class RecentsCleaner(
     private val service: AccessibilityService,
     private val overlay: BlockOverlay,
@@ -48,14 +62,24 @@ class RecentsCleaner(
     suspend fun clean(pkg: String, labels: Set<String>, recentsPackages: Set<String>): Outcome {
         val now = SystemClock.elapsedRealtime()
         if (inProgress) return Outcome.SKIPPED
-        if (lastAt[pkg]?.let { now - it < REPEAT_MS } == true) return Outcome.SKIPPED
+        if (RecentsTestHook.resetHistory) {
+            lastAt.clear()
+            RecentsTestHook.resetHistory = false
+        }
+        if (lastAt[pkg]?.let { now - it < REPEAT_MS } == true) {
+            Diagnostics.log(EventType.RECENTS, "$pkg: пропущено — уже убирали меньше 20 с назад")
+            return Outcome.SKIPPED
+        }
         lastAt[pkg] = now
         inProgress = true
         interrupted = false
+        opened = false
         val result = try {
-            run(labels, recentsPackages)
+            run(labels, recentsPackages + RecentsTestHook.extraPackages)
         } finally {
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            // Недавние открывали мы — вернуть на рабочий стол. Не нажимаем, если прервано или окна блокировки
+            // уже нет (вперёд вышел звонок — его «Домой» закрыл бы, AB-11)
+            if (opened && !interrupted && overlay.isShown) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             overlay.setPassThrough(false)
             inProgress = false
         }
@@ -63,46 +87,76 @@ class RecentsCleaner(
         return result.first
     }
 
+    private var opened = false
+
+    private fun openRecents(): Boolean =
+        RecentsTestHook.openRecents?.invoke() ?: service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+
     private suspend fun run(labels: Set<String>, recentsPackages: Set<String>): Pair<Outcome, String> {
         if (labels.isEmpty()) return Outcome.DOUBT to "сомнение: название есть и у другого приложения — не трогаю"
-        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) {
-            return Outcome.NO_CARD to "недавние не открылись"
-        }
+        // Окна блокировки нет (например, вперёд вышел звонок) — недавние не открываем
+        if (!overlay.isShown) return Outcome.NOT_REMOVED to "окна блокировки нет — недавние не открываю"
+        if (!openRecents()) return Outcome.NO_CARD to "недавние не открылись"
+        opened = true
         val screen = screenBox()
-        // Недавние открываются с анимацией — ждём карточку до 2,5 с
-        var pick: CardPick = CardPick.Doubt("недавние не открылись")
+        // Недавние открываются с анимацией: карточка выбрана, только если два чтения подряд дали ту же рамку
+        var last: CardPick = CardPick.Doubt("недавние не открылись")
+        var prev: Box? = null
+        var first: CardPick.Found? = null
         val until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS
         while (SystemClock.elapsedRealtime() < until) {
-            delay(250)
-            if (interrupted) return Outcome.NOT_REMOVED to "прервано кнопкой"
-            pick = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
-            if (pick is CardPick.Found) break
-        }
-        val first = when (val p = pick) {
-            is CardPick.Found -> p
-            is CardPick.Doubt -> {
-                // Данные для подгонки под прошивку: что было на экране недавних
-                val snap = describe()
-                ru.atlas404.androidblock.DebugLog.i("снимок недавних: $snap")
-                Diagnostics.log(EventType.RECENTS, "снимок недавних: $snap")
-                return (if (p.reason == RecentsCard.NO_CARD) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: ${p.reason}"
+            delay(READ_GAP_MS)
+            if (interrupted) return Outcome.NOT_REMOVED to "прервано"
+            last = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
+            val card = (last as? CardPick.Found)?.card
+            if (card != null && card == prev) {
+                first = last as CardPick.Found
+                break
             }
+            prev = card
         }
-        var card = first.card
+        if (first == null) {
+            // Данные для подгонки под прошивку: что было на экране недавних
+            val snap = describe()
+            ru.atlas404.androidblock.DebugLog.i("снимок недавних: $snap")
+            Diagnostics.log(EventType.RECENTS, "снимок недавних: $snap")
+            val reason = (last as? CardPick.Doubt)?.reason ?: "карточка не стоит на месте"
+            return (if (reason == RecentsCard.NO_CARD) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: $reason"
+        }
+        val card = first.card
         for (s in first.swipes) {
+            if (interrupted || !overlay.isShown) return Outcome.NOT_REMOVED to "прервано"
+            if (!recentsActive(recentsPackages)) return Outcome.NOT_REMOVED to "недавние закрылись — не смахиваю"
+            // Прямо перед жестом — карточка на том же месте (список не едет)
+            val now = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
+            if (now !is CardPick.Found || now.card != card) return Outcome.NOT_REMOVED to "карточка сдвинулась — не смахиваю"
             val ok = swipe(card, s, screen)
             delay(SETTLE_MS)
-            if (interrupted) return Outcome.NOT_REMOVED to "прервано кнопкой"
-            val nodes = collect(labels, recentsPackages)
-            if (RecentsCard.onlyMatching(nodes, labels).isEmpty()) {
+            if (interrupted) return Outcome.NOT_REMOVED to "прервано"
+            // Убрана — только если недавние ещё на экране и карточки нет в двух чтениях подряд
+            val r1 = collect(labels, recentsPackages)
+            delay(READ_GAP_MS)
+            val r2 = collect(labels, recentsPackages)
+            if (!recentsActive(recentsPackages)) return Outcome.NOT_REMOVED to "недавние закрылись — проверить нельзя"
+            if (RecentsCard.onlyMatching(r1, labels).isEmpty() && RecentsCard.onlyMatching(r2, labels).isEmpty()) {
                 return Outcome.REMOVED to "карточка убрана (жест ${s.name.lowercase()})"
             }
-            val again = RecentsCard.pick(nodes, labels, screen)
+            val again = RecentsCard.pick(r2, labels, screen)
             if (again !is CardPick.Found) return Outcome.NOT_REMOVED to "после жеста ${s.name.lowercase()}: ${(again as CardPick.Doubt).reason}"
+            // Второй жест — только если первый ничего не сдвинул (иначе список едет и можно задеть соседнюю)
+            if (again.card != card) return Outcome.NOT_REMOVED to "после жеста ${s.name.lowercase()} карточка сдвинулась — второй жест не делаю"
             if (!ok) return Outcome.NOT_REMOVED to "жест не выполнен"
-            card = again.card
         }
         return Outcome.NOT_REMOVED to "карточка осталась после ${first.swipes.size} жестов"
+    }
+
+    /** Активное окно — недавние (рабочий стол / системный интерфейс), а не приложение и не наша программа. */
+    private fun recentsActive(recentsPackages: Set<String>): Boolean {
+        val list = runCatching { service.windows }.getOrNull() ?: return false
+        return list.any { w ->
+            val p = runCatching { w.root?.packageName?.toString() }.getOrNull()
+            (w.isActive || w.isFocused) && p != null && p in recentsPackages
+        }
     }
 
     private fun screenBox(): Box {
@@ -120,10 +174,13 @@ class RecentsCleaner(
     /** Узлы недавних с совпавшей надписью — с рамками самого узла и предков (до 8 уровней). */
     private fun collect(labels: Set<String>, recentsPackages: Set<String>): List<RecentsNode> {
         val out = ArrayList<RecentsNode>()
-        val roots = runCatching { service.windows }.getOrNull().orEmpty().mapNotNull { w -> runCatching { w.root }.getOrNull() }
+        // Своё окно блокировки (поверх всего) — не недавние
+        val roots = runCatching { service.windows }.getOrNull().orEmpty()
+            .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .mapNotNull { w -> runCatching { w.root }.getOrNull() }
             .filter { r ->
                 val p = r.packageName?.toString()
-                p != null && p != service.packageName && p in recentsPackages
+                p != null && p in recentsPackages
             }
         for (root in roots) {
             val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
@@ -133,7 +190,8 @@ class RecentsCleaner(
                 seen++
                 val text = n.text?.toString()
                 val desc = n.contentDescription?.toString()
-                if (RecentsCard.matches(text, labels) || RecentsCard.matches(desc, labels)) {
+                // Скрытые узлы (значки рабочего стола под недавними) — не карточки
+                if (n.isVisibleToUser && (RecentsCard.matches(text, labels) || RecentsCard.matches(desc, labels))) {
                     out += RecentsNode(text, desc, chainOf(n))
                 }
                 for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
@@ -146,8 +204,8 @@ class RecentsCleaner(
     private fun describe(): String {
         val sb = StringBuilder()
         runCatching { service.windows }.getOrNull().orEmpty().forEach { w ->
+            if (w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return@forEach
             val root = runCatching { w.root }.getOrNull() ?: return@forEach
-            if (root.packageName?.toString() == service.packageName) return@forEach
             sb.append("[").append(root.packageName).append(" тип ").append(w.type).append("] ")
             val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
             var seen = 0
@@ -196,18 +254,24 @@ class RecentsCleaner(
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, GESTURE_MS))
             .build()
-        val ok = suspendCancellableCoroutine { cont ->
-            val sent = service.dispatchGesture(
-                gesture,
-                object : AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
-                    override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
-                },
-                null,
-            )
-            if (!sent && cont.isActive) cont.resume(false)
+        val ok = try {
+            withTimeoutOrNull(GESTURE_MS + 1_500) {
+                suspendCancellableCoroutine { cont ->
+                    val sent = service.dispatchGesture(
+                        gesture,
+                        object : AccessibilityService.GestureResultCallback() {
+                            override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
+                            override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+                        },
+                        null,
+                    )
+                    if (!sent && cont.isActive) cont.resume(false)
+                }
+            } ?: false
+        } finally {
+            // Окно не должно остаться «прозрачным» для касаний ни при каком исходе (AB-10)
+            overlay.setPassThrough(false)
         }
-        overlay.setPassThrough(false)
         return ok
     }
 
@@ -215,6 +279,7 @@ class RecentsCleaner(
         private const val REPEAT_MS = 20_000L
         private const val OPEN_WAIT_MS = 2_500L
         private const val SETTLE_MS = 900L
+        private const val READ_GAP_MS = 300L
         private const val GESTURE_MS = 250L
         private const val MAX_NODES = 800
 
