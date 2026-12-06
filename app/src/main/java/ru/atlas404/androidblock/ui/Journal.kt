@@ -1,7 +1,6 @@
 package ru.atlas404.androidblock.ui
 
 import android.content.Intent
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import ru.atlas404.androidblock.BuildConfigInfo
+import kotlinx.coroutines.launch
 import ru.atlas404.androidblock.Diagnostics
 import ru.atlas404.androidblock.Graph
 import ru.atlas404.androidblock.R
@@ -47,6 +46,7 @@ fun JournalScreen(onBack: () -> Unit, onLeave: () -> Unit = {}) {
     var entries by remember { mutableStateOf<List<EventEntry>>(emptyList()) }
     var tick by remember { mutableIntStateOf(0) }
     val fmt = remember { SimpleDateFormat("dd.MM HH:mm:ss", Locale.ROOT) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(tick) {
         entries = Graph.events.recent(300)
         delay(2_000)
@@ -56,13 +56,15 @@ fun JournalScreen(onBack: () -> Unit, onLeave: () -> Unit = {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
             Button(onClick = {
-                val header = "Android_block ${BuildConfigInfo.versionName(context)}; ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE}\n\n"
-                val text = header + entries.reversed().joinToString("\n") { "${fmt.format(Date(it.ts))} ${it.type} ${it.details}" }
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Журнал «Родительского контроля»")
-                    .putExtra(Intent.EXTRA_TEXT, text)
-                onLeave()
-                context.startActivity(outsideTask(Intent.createChooser(send, context.getString(R.string.journal_share))))
+                // Весь журнал файлом (06.12.2026), а не текстом — текст длинный, копировать неудобно
+                scope.launch {
+                    val file = runCatching { ru.atlas404.androidblock.JournalFile.write(context) }.getOrNull() ?: return@launch
+                    val send = ru.atlas404.androidblock.JournalFile.shareIntent(context, file)
+                    onLeave()
+                    val chooser = Intent.createChooser(send, context.getString(R.string.journal_share))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(outsideTask(chooser))
+                }
             }) { Text(stringResource(R.string.journal_share)) }
         }
         val recording = Diagnostics.recording()

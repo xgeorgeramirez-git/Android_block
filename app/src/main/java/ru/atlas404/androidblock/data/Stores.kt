@@ -20,6 +20,8 @@ class EventLog(private val dao: EventDao) {
         dao.insert(EventEntry(ts = System.currentTimeMillis(), type = type, details = details))
 
     suspend fun recent(limit: Int = 50) = dao.recent(limit)
+
+    suspend fun clearAll() = dao.clearAll()
 }
 
 /** Правила приложений. */

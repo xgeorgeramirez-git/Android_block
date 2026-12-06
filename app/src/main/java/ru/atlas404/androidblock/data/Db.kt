@@ -108,6 +108,9 @@ interface EventDao {
 
     @Query("DELETE FROM event_log WHERE ts < :beforeMs")
     suspend fun deleteOlderThan(beforeMs: Long)
+
+    @Query("DELETE FROM event_log")
+    suspend fun clearAll()
 }
 
 @Database(entities = [AppRule::class, Setting::class, EventEntry::class], version = 1, exportSchema = true)

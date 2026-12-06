@@ -37,6 +37,8 @@ class App : Application() {
         super.onCreate()
         DebugLog.init(this)
         Graph.init(this)
+        // Новая версия — старый журнал очищается (06.12.2026); затем запись о запуске
+        kotlinx.coroutines.runBlocking { runCatching { JournalFile.resetOnNewVersion(this@App) } }
         Diagnostics.onProcessStart(this)
         Watchdog.schedule(this)
         // R15: процесс запустился (загрузка, открытие, сторож) — проверить, что контроль включён и подключён
