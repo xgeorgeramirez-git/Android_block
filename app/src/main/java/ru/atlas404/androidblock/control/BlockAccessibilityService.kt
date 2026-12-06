@@ -491,6 +491,12 @@ class BlockAccessibilityService : AccessibilityService() {
             if (newLaunch) performGlobalAction(GLOBAL_ACTION_HOME)
             return
         }
+        // FB-22 (CI 06.12): повторное событие того же запуска пришло, когда программа уже убирает карточку
+        // в недавних под своим окном, — «Домой» закрыл бы недавние посреди уборки. Уборка сама кончает «Домой»
+        if (overlay.isShown && RecentsCleaner.inProgress) {
+            ru.atlas404.androidblock.DebugLog.i("block $pkg: идёт уборка недавних — «Домой» не нажимаю")
+            return
+        }
         performGlobalAction(GLOBAL_ACTION_HOME)
         overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now

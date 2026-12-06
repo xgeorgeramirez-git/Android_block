@@ -3,6 +3,7 @@ package ru.atlas404.androidblock
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,8 +85,10 @@ class S11RecentsCardTest {
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", Device.waitUntil(8_000) { BlockOverlay.visible })
         Device.shell(fakeCmd)
         BlockOverlay.closingShown = false
+        val ok = Device.ui.wait(Until.findObject(By.text("Понятно")), 5_000) ?: error("нет кнопки «Понятно»: ${Device.describeScreen()}")
+        // Секундомер — от касания (поиск кнопки роботом не в счёт)
         val t0 = android.os.SystemClock.uptimeMillis()
-        Device.click("Понятно")
+        ok.click()
         Device.waitUntil(2_000) { BlockOverlay.closingShown }
         val toClosing = android.os.SystemClock.uptimeMillis() - t0
         if (BlockOverlay.visible) {
