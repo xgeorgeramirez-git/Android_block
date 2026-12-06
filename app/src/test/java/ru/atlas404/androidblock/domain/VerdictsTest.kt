@@ -147,4 +147,13 @@ class VerdictsTest {
         assertTrue(Verdicts.of(input(roblox, gamesUsed = 3_600L, nightUntil = night, parentMode = true)).allowed)
         assertTrue(Verdicts.of(input(calc, blocked = setOf(calc), parentMode = true)).allowed)
     }
+
+    /** Ревью M2, п. 3: копилка не открывает группу с лимитом 0 (R3, G3) — время добавляет только мама. */
+    @Test
+    fun closedTodayPiggyDoesNotHelpButParentBonusDoes() {
+        val v = Verdicts.of(input(youtube, socialLimit = 0))
+        assertEquals(setOf(Reason.CLOSED_TODAY), v.reasons)
+        assertFalse(v.piggyHelps)
+        assertTrue(v.bonusHelps)
+    }
 }

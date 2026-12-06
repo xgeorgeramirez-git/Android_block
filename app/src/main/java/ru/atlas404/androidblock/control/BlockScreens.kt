@@ -75,6 +75,9 @@ data class BlockInfo(
     val again: String,
     val detail: String,
     val sticker: String,
+    /** R-5: есть ещё запретные часы / перерыв — на окне «Пароль родителя». */
+    val hasNight: Boolean = false,
+    val hasBreak: Boolean = false,
     val groupId: Long?,
     val groupName: String,
     val piggyBalance: Int,
@@ -98,7 +101,8 @@ interface OverlayActions {
     fun enterGuardPin()
     suspend fun checkPin(pin: String): PinResult
     suspend fun addTime(info: BlockInfo, minutes: Int)
-    suspend fun takePiggy(info: BlockInfo, minutes: Int)
+    /** null — взято; иначе — почему нельзя. */
+    suspend fun takePiggy(info: BlockInfo, minutes: Int): String?
     suspend fun waiveNight()
     suspend fun parentModeOn()
     suspend fun endBreak()
@@ -139,9 +143,12 @@ fun OverlayContent(model: OverlayModel, closing: Boolean, actions: OverlayAction
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 when (sheet) {
                     Sheet.PIGGY -> PiggySheet(info, onCancel = { sheet = Sheet.NONE }) { minutes ->
-                        actions.takePiggy(info, minutes)
-                        sheet = Sheet.NONE
-                        added = "Добавлено ${TimeText.minuteWord(minutes)}"
+                        val why = actions.takePiggy(info, minutes)
+                        if (why == null) {
+                            sheet = Sheet.NONE
+                            added = "Добавлено ${TimeText.minuteWord(minutes)}"
+                        }
+                        why
                     }
                     else -> PinSheet(
                         mode = sheet,
@@ -191,7 +198,12 @@ private fun LimitBlock(info: BlockInfo, closing: Boolean, added: String?, action
             }
             when (info.kind) {
                 BlockKind.TIME_UP, BlockKind.CLOSED_TODAY -> {
-                    if (info.bonusHelps) LobbyButton("Попросить ещё", LobbyButtonKind.GOLD, { actions.touched(); open(Sheet.PIN_ADD) }, Modifier.fillMaxWidth())
+                    // R-5: кнопки — по всем причинам: в запретные часы / перерыв маме нужен «Пароль родителя», а не «+N»
+                    when {
+                        info.bonusHelps -> LobbyButton("Попросить ещё", LobbyButtonKind.GOLD, { actions.touched(); open(Sheet.PIN_ADD) }, Modifier.fillMaxWidth())
+                        info.hasNight -> LobbyButton("Пароль родителя", LobbyButtonKind.GOLD, { actions.touched(); open(Sheet.PIN_NIGHT) }, Modifier.fillMaxWidth())
+                        info.hasBreak -> LobbyButton("Пароль родителя", LobbyButtonKind.GOLD, { actions.touched(); open(Sheet.PIN_BREAK) }, Modifier.fillMaxWidth())
+                    }
                     PiggyButton(info) { actions.touched(); open(Sheet.PIGGY) }
                 }
                 BlockKind.NIGHT -> {
@@ -321,9 +333,11 @@ private fun SleepingCat() {
 
 /** Лист «Взять из копилки» на окне: группа — та, что закрыта. */
 @Composable
-private fun PiggySheet(info: BlockInfo, onCancel: () -> Unit, onTake: suspend (Int) -> Unit) {
+private fun PiggySheet(info: BlockInfo, onCancel: () -> Unit, onTake: suspend (Int) -> String?) {
     val scope = rememberCoroutineScope()
     var amount by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     val options = ru.atlas404.androidblock.domain.Piggy.options(info.piggyBalance)
     Column(
         Modifier.fillMaxWidth().lobbyPanel(radius = 28.dp).padding(18.dp),
@@ -332,8 +346,8 @@ private fun PiggySheet(info: BlockInfo, onCancel: () -> Unit, onTake: suspend (I
         OutlinedText("Взять из копилки", 24.sp)
         LobbyText("В копилке ${TimeText.minutes(info.piggyBalance)}. Куда: «${info.groupName}»", 15.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (m, ok) ->
-                val all = m == info.piggyBalance && m !in listOf(15, 30, 60)
+            options.forEachIndexed { i, (m, ok) ->
+                val all = i == options.lastIndex && options.size > 3
                 LobbyButton(
                     if (all) "Всё" else "$m мин",
                     if (amount == m) LobbyButtonKind.GOLD else LobbyButtonKind.NAVY,
@@ -353,9 +367,16 @@ private fun PiggySheet(info: BlockInfo, onCancel: () -> Unit, onTake: suspend (I
                 LobbyText("В копилке останется ${TimeText.minutes(info.piggyBalance - amount)}", 14.sp, align = TextAlign.Center)
             }
         }
+        error?.let { LobbyText(it, 14.sp, Color(0xFFFFB199)) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LobbyButton("Отмена", LobbyButtonKind.NAVY, onCancel, Modifier.weight(1f))
-            LobbyButton("Взять", LobbyButtonKind.GREEN, { scope.launch { onTake(amount) } }, Modifier.weight(1f), enabled = amount > 0)
+            // Защита от двойного касания (ревью M2, п. 4; AB-33): кнопка гаснет сразу
+            LobbyButton(if (busy) "Беру…" else "Взять", LobbyButtonKind.GREEN, {
+                if (!busy) {
+                    busy = true
+                    scope.launch { error = onTake(amount); busy = false }
+                }
+            }, Modifier.weight(1f), enabled = amount > 0 && !busy)
         }
     }
 }

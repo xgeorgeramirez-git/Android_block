@@ -205,4 +205,50 @@ class UsageFoldTest {
             assertEquals("по частям = одной пачкой, последовательность $n", list, UsageFold.intervals(chunked, now, screenOn, exclude))
         }
     }
+
+    /** Ревью M2, п. 2 (G4): игра запущена до полуночи и не закрыта — в новом дне время идёт с 00:00. */
+    @Test
+    fun sessionStartedBeforeMidnightCountsInNewDay() {
+        val newDay = ms("2026-12-09T00:00:00")
+        val events = listOf(RawEvent(ms("2026-12-08T23:50:00"), T.RESUMED, roblox))
+        val s = UsageFold.feed(UsageFold.start(newDay), events, ignore)
+        val sec = UsageFold.secondsByPackage(UsageFold.intervals(s, ms("2026-12-09T00:20:00"), true))
+        assertEquals(20 * 60L, sec[roblox])
+    }
+
+    /** Ревью M2, п. 6: батарея села (нет SHUTDOWN) — время выключения не засчитывается; конец — последняя «живая» точка. */
+    @Test
+    fun startupWithoutShutdownClosesAtLastAlivePoint() {
+        val events = listOf(
+            ev("14:00:00", T.RESUMED, roblox),
+            ev("18:00:00", T.STARTUP),
+        )
+        val s = UsageFold.feed(UsageFold.start(dayStart), events, ignore, lastAliveMs = ms("2026-12-08T14:20:00"))
+        val sec = UsageFold.secondsByPackage(UsageFold.intervals(s, ms("2026-12-08T18:05:00"), true))
+        assertEquals(20 * 60L, sec[roblox])
+    }
+
+    @Test
+    fun startupWithoutShutdownAndNoAliveHintCountsNothingAfterLastEvent() {
+        val events = listOf(
+            ev("14:00:00", T.RESUMED, roblox),
+            ev("14:10:00", T.SCREEN_ON),
+            ev("18:00:00", T.STARTUP),
+        )
+        val s = UsageFold.feed(UsageFold.start(dayStart), events, ignore)
+        val sec = UsageFold.secondsByPackage(UsageFold.intervals(s, ms("2026-12-08T18:05:00"), true))
+        assertEquals(10 * 60L, sec[roblox])
+    }
+
+    /** Ревью M2, п. 8: экран погас, события ещё нет — открытый интервал не выпадает (иначе потом двойной счёт). */
+    @Test
+    fun screenOffWithoutEventKeepsOpenIntervalUntilOffMoment() {
+        val events = listOf(ev("10:00:00", T.RESUMED, roblox))
+        val s = UsageFold.feed(UsageFold.start(dayStart), events, ignore)
+        val off = UsageFold.intervals(s, ms("2026-12-08T10:12:00"), screenOnNow = false, offSinceMs = ms("2026-12-08T10:10:00"))
+        assertEquals(10 * 60L, UsageFold.secondsByPackage(off)[roblox])
+        // затем приходит SCREEN_OFF в 10:10 — итог тот же, не 20 мин
+        val s2 = UsageFold.feed(s, listOf(ev("10:10:00", T.SCREEN_OFF)), ignore)
+        assertEquals(10 * 60L, UsageFold.secondsByPackage(UsageFold.intervals(s2, ms("2026-12-08T10:12:00"), false))[roblox])
+    }
 }

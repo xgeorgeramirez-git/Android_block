@@ -381,10 +381,12 @@ private fun LinkText(text: String, color: Color, onClick: () -> Unit) {
 @Composable
 private fun PiggySheet(s: TodayState, initialGroup: Long, onClose: () -> Unit, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val targets = s.groups.map { it.today }.filter { it.group.restricted }
+    // Решение Б + R3: копилка — только в игры/соцсети и не в группу, закрытую сегодня (лимит 0)
+    val targets = s.groups.map { it.today }.filter { it.group.restricted && it.limitMin > 0 }
     var amount by remember { mutableIntStateOf(0) }
     var groupId by remember { mutableLongStateOf(targets.firstOrNull { it.group.id == initialGroup }?.group?.id ?: targets.firstOrNull()?.group?.id ?: -1L) }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val options = Piggy.options(s.piggy)
     val groupName = targets.firstOrNull { it.group.id == groupId }?.group?.name ?: ""
     Column(
@@ -426,15 +428,19 @@ private fun PiggySheet(s: TodayState, initialGroup: Long, onClose: () -> Unit, o
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LobbyButton("Отмена", LobbyButtonKind.NAVY, onClose, Modifier.weight(1f))
             LobbyButton(
-                "Взять", LobbyButtonKind.GREEN,
+                if (busy) "Беру…" else "Взять", LobbyButtonKind.GREEN,
                 {
-                    scope.launch {
-                        val why = ControlEngine.takePiggy(groupId, amount)
-                        if (why == null) onDone("Добавлено ${TimeText.minuteWord(amount)}") else error = why
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            val why = ControlEngine.takePiggy(groupId, amount)
+                            busy = false
+                            if (why == null) onDone("Добавлено ${TimeText.minuteWord(amount)}") else error = why
+                        }
                     }
                 },
                 Modifier.weight(1f),
-                enabled = amount > 0 && groupId > 0 && s.nightUntil == null && s.breakUntilMs == null,
+                enabled = !busy && amount > 0 && groupId > 0 && s.nightUntil == null && s.breakUntilMs == null,
             )
         }
     }
@@ -472,8 +478,7 @@ private fun AskSheet(s: TodayState, initialGroup: Long, onClose: () -> Unit, onD
             scope.launch {
                 when (val r = Graph.security.checkPin(pin)) {
                     PinResult.Ok -> {
-                        ControlEngine.addBonus(groupId, amount)
-                        onDone("Добавлено ${TimeText.minuteWord(amount)}")
+                        if (ControlEngine.addBonus(groupId, amount)) onDone("Добавлено ${TimeText.minuteWord(amount)}") else error = "Не получилось — группы нет"
                     }
                     is PinResult.Wrong -> error = if (r.lockedMs > 0) "Слишком много попыток. Подождите ${TimeText.countdown(r.lockedMs / 1000)}" else "Неверный PIN. Осталось попыток: ${r.attemptsLeft}"
                     is PinResult.Locked -> error = "Слишком много попыток. Подождите ${TimeText.countdown(r.remainingMs / 1000)}"

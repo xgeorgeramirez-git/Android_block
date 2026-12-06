@@ -163,7 +163,7 @@ fun GroupsTab() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Группы", style = Adult.h1)
         if (!s.accountingOn) Text("Учёт времени выключен — выдайте «Статистику использования» в «Настройках» → «Проверить разрешения».", style = Adult.error)
-        s.groups.forEach { g -> GroupCard(g, onOpen = { editing = g.today.group.id }) { m -> scope.launch { ControlEngine.addBonus(g.today.group.id, m); show("Добавлено ${TimeText.minuteWord(m)}") } } }
+        s.groups.forEach { g -> GroupCard(g, onOpen = { editing = g.today.group.id }) { m -> scope.launch { if (ControlEngine.addBonus(g.today.group.id, m)) show("Добавлено ${TimeText.minuteWord(m)}") } } }
         AdultButton("+ Новая группа", primary = false) { creating = true }
         Toast(toast)
     }

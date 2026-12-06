@@ -36,8 +36,12 @@ data class FoldState(
 object UsageFold {
     fun start(fromMs: Long): FoldState = FoldState(fromMs)
 
-    /** Новые события в порядке системы; события с ts < cursorTs и уже виденные на ts == cursorTs (ключ "ts|type|pkg") пропускаются. */
-    fun feed(s: FoldState, events: List<RawEvent>, ignore: Set<String>): FoldState {
+    /**
+     * Новые события в порядке системы; события с ts < cursorTs и уже виденные на ts == cursorTs (ключ "ts|type|pkg") пропускаются.
+     * [lastAliveMs] — последняя точка, когда программа видела телефон живым (до перезагрузки): STARTUP без SHUTDOWN
+     * (села батарея) закрывает открытое приложение не позже неё, а не в момент включения (ревью M2, п. 6).
+     */
+    fun feed(s: FoldState, events: List<RawEvent>, ignore: Set<String>, lastAliveMs: Long = Long.MIN_VALUE): FoldState {
         var pkg = s.currentPkg
         var start = s.currentStart
         val closed = s.closed.toMutableList()
@@ -53,6 +57,7 @@ object UsageFold {
         for (e in events) {
             val key = "${e.ts}|${e.type}|${e.pkg}"
             if (e.ts < cursorTs || (e.ts == cursorTs && key in keys)) continue
+            val prevTs = cursorTs
             if (e.ts > cursorTs) {
                 cursorTs = e.ts
                 keys = setOf(key)
@@ -69,8 +74,9 @@ object UsageFold {
                     }
                 }
                 UsageEventType.PAUSED, UsageEventType.STOPPED -> if (e.pkg != null && e.pkg == pkg) close(e.ts)
-                UsageEventType.SCREEN_OFF, UsageEventType.KEYGUARD_SHOWN,
-                UsageEventType.SHUTDOWN, UsageEventType.STARTUP -> close(e.ts)
+                UsageEventType.SCREEN_OFF, UsageEventType.KEYGUARD_SHOWN, UsageEventType.SHUTDOWN -> close(e.ts)
+                // Включение без выключения (села батарея): время, пока телефон был выключен, не считается
+                UsageEventType.STARTUP -> close(minOf(e.ts, maxOf(prevTs, lastAliveMs)))
                 else -> Unit
             }
         }
@@ -81,8 +87,17 @@ object UsageFold {
      * Интервалы на момент [nowMs]: закрытые + открытый (до nowMs, если экран включён), обрезка по [fromMs, nowMs],
      * минус [exclude] — показ своих окон поверх. Диапазон exclude полуоткрытый: от first (включая) до last (не включая).
      */
-    fun intervals(s: FoldState, nowMs: Long, screenOnNow: Boolean, exclude: List<LongRange> = emptyList()): List<Interval> {
-        val all = if (s.currentPkg != null && screenOnNow) s.closed + Interval(s.currentPkg, s.currentStart, nowMs) else s.closed
+    fun intervals(
+        s: FoldState,
+        nowMs: Long,
+        screenOnNow: Boolean,
+        exclude: List<LongRange> = emptyList(),
+        offSinceMs: Long? = null,
+    ): List<Interval> {
+        // Экран погас, а события ещё нет: открытое приложение считается до момента погасания [offSinceMs],
+        // не выбрасывается (иначе потом, с событием, сеанс засчитался бы дважды — ревью M2, п. 8)
+        val openEnd = if (screenOnNow) nowMs else offSinceMs
+        val all = if (s.currentPkg != null && openEnd != null) s.closed + Interval(s.currentPkg, s.currentStart, openEnd) else s.closed
         var result = all.mapNotNull { iv ->
             val a = maxOf(iv.startMs, s.fromMs)
             val b = minOf(iv.endMs, nowMs)

@@ -102,7 +102,10 @@ sealed interface EngineEvent {
  * экране и точно к ближайшему событию; без точных будильников (R-15).
  */
 object ControlEngine {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Сбой одной корутины не роняет процесс (ревью M2, п. 16)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        ru.atlas404.androidblock.DebugLog.i("двигатель: сбой $e")
+    })
     private val lock = Mutex()
     private var started = false
     private var loop: Job? = null
@@ -121,7 +124,10 @@ object ControlEngine {
     private var anchor: ClockAnchor? = null
     private var anchorSavedAt = 0L
     private var currentDay: String? = null
-    private var fold: FoldState? = null
+    @Volatile private var fold: FoldState? = null
+    private var lastScreenOnWall: Long? = null
+    /** Последняя «живая» точка до перезапуска процесса (для STARTUP без SHUTDOWN — ревью M2, п. 6). */
+    private var lastAliveWall = Long.MIN_VALUE
     private var foldBuiltAt = 0L
     private var ledger = Ledger()
     private var ledgerFromSaved = false
@@ -130,8 +136,8 @@ object ControlEngine {
     private val overlayIntervals = ArrayList<LongRange>()
     private var overlayStart: Long? = null
     private var accountingWarned = false
-    private var blocked: Set<String> = emptySet()
-    private var rules: Map<String, ru.atlas404.androidblock.data.AppRule> = emptyMap()
+    @Volatile private var blocked: Set<String> = emptySet()
+    @Volatile private var rules: Map<String, ru.atlas404.androidblock.data.AppRule> = emptyMap()
     @Volatile private var protectedPkgs: Set<String> = emptySet()
     @Volatile private var ignorePkgs: Set<String> = emptySet()
 
@@ -170,7 +176,8 @@ object ControlEngine {
     /** Пересчитать и дождаться результата (после бонуса — до того, как приложение откроется снова). */
     suspend fun recompute() {
         if (!started) return
-        runCatching { lock.withLock { tick() } }
+        // Не на главном потоке: queryEvents и запросы к базе (ревью M2, п. 14)
+        kotlinx.coroutines.withContext(Dispatchers.Default) { runCatching { lock.withLock { tick() } } }
     }
 
     fun refreshSystem() {
@@ -229,11 +236,15 @@ object ControlEngine {
         val ts = Graph.time
 
         // R6: надёжные часы
-        if (anchor == null) anchor = decodeAnchor(m2.get(M2Settings.CLOCK_ANCHOR))
+        if (anchor == null) {
+            anchor = decodeAnchor(m2.get(M2Settings.CLOCK_ANCHOR))
+            lastAliveWall = anchor?.wallMs ?: Long.MIN_VALUE
+        }
+        val boot = runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
         val step = if (nowOverride != null) {
-            ru.atlas404.androidblock.domain.ClockStep(wall, ClockAnchor(wall, elapsed, wall), false)
+            ru.atlas404.androidblock.domain.ClockStep(wall, ClockAnchor(wall, elapsed, wall, boot), false)
         } else {
-            TrustedClock.advance(anchor, ru.atlas404.androidblock.domain.Now(wall, elapsed))
+            TrustedClock.advance(anchor, ru.atlas404.androidblock.domain.Now(wall, elapsed), boot)
         }
         anchor = step.anchor
         if (step.changed || elapsed - anchorSavedAt > 30_000) {
@@ -266,11 +277,13 @@ object ControlEngine {
                 f = UsageFold.start(fromWall)
                 foldBuiltAt = elapsed
             }
-            val from = if (f.cursorTs == Long.MIN_VALUE) fromWall else f.cursorTs
-            f = UsageFold.feed(f, usage.events(from, wall + 1_000), ignorePkgs)
+            // События — с суток раньше начала дня: игра, открытая до полуночи, видна в новом дне (G4, ревью M2, п. 2)
+            val from = if (f.cursorTs == Long.MIN_VALUE) fromWall - 24 * 3_600_000L else f.cursorTs
+            f = UsageFold.feed(f, usage.events(from, wall + 1_000), ignorePkgs, lastAliveWall)
             fold = f
+            if (screenOn) lastScreenOnWall = wall
             val exclude = synchronized(overlayIntervals) { overlayIntervals.toList() + listOfNotNull(overlayStart?.let { it..wall }) }
-            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(f, wall, screenOn, exclude)
+            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(f, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
             val fresh = UsageFold.secondsByPackage(intervals)
             ledger = if (!ledgerFromSaved) {
                 ledgerFromSaved = true
@@ -422,7 +435,8 @@ object ControlEngine {
         val ts = Graph.time
         val perTen = Graph.m2.piggyPerTen()
         val groupsAll = Graph.groups.all()
-        val pkgToGroup = rules.values.filter { it.status == AppStatus.GROUP && it.groupId != null }.associate { it.packageName to it.groupId!! }
+        // Правила — из базы, а не из памяти: сразу после старта процесса кэш ещё пуст (ревью M2, п. 5)
+        val pkgToGroup = Graph.rules.all().filter { it.status == AppStatus.GROUP && it.groupId != null }.associate { it.packageName to it.groupId!! }
         for (st in ts.daysToAccrue(today)) {
             val d = LocalDate.parse(st.day)
             val wd = d.dayOfWeek.value
@@ -505,10 +519,25 @@ object ControlEngine {
                 sticker = "031"
             }
         }
+        // R-5: «можно снова» — самое позднее из причин (время вышло + запретные часы до 07:00 → «завтра в 07:00»)
+        val tomorrow = s.date.plusDays(1)
+        val nightEnd = if (Reason.NIGHT in v.reasons) s.nightUntil else null
+        val againFinal = when {
+            (kind == BlockKind.TIME_UP || kind == BlockKind.CLOSED_TODAY) && nightEnd != null && nightEnd.isAfter(tomorrow.atStartOfDay()) ->
+                "Можно снова: завтра в ${TimeText.hhmm(nightEnd.toLocalTime())}"
+            kind == BlockKind.BREAK && nightEnd != null -> "Можно снова в ${TimeText.hhmm(nightEnd.toLocalTime())}"
+            else -> again
+        }
         return BlockInfo(
-            kind = kind, pkg = pkg, title = title, again = again, detail = detail, sticker = sticker,
+            kind = kind, pkg = pkg, title = title, again = againFinal, detail = detail, sticker = sticker,
+            hasNight = Reason.NIGHT in v.reasons, hasBreak = Reason.BREAK in v.reasons,
             groupId = g?.group?.id, groupName = name, piggyBalance = s.piggy,
-            piggyHelps = v.piggyHelps && g?.group?.restricted == true, piggyWhyNot = if (g?.group?.restricted == false) "Копилка — только для игр и соцсетей" else whyNot,
+            piggyHelps = v.piggyHelps && g?.group?.restricted == true,
+            piggyWhyNot = when {
+                g?.group?.restricted == false -> "Копилка — только для игр и соцсетей"
+                Reason.CLOSED_TODAY in v.reasons -> "Сегодня «$name» закрыты — время добавит только родитель"
+                else -> whyNot
+            },
             bonusHelps = v.bonusHelps,
             breakUntilMs = s.breakUntilMs, breakMessage = if (kind == BlockKind.BREAK) s.breakMessage else null,
         )
@@ -528,12 +557,14 @@ object ControlEngine {
 
     // ---- действия (окна, экран ребёнка, родитель)
 
-    suspend fun addBonus(groupId: Long, minutes: Int) {
+    /** Бонус родителя (R9). false — группы нет (экран не пишет «Добавлено»). */
+    suspend fun addBonus(groupId: Long, minutes: Int): Boolean {
         val s = _state.value
-        val name = s.group(groupId)?.today?.group?.name ?: return
+        val name = s.group(groupId)?.today?.group?.name ?: Graph.groups.all().firstOrNull { it.def.id == groupId }?.def?.name ?: return false
         Graph.time.addParentBonus(s.day, groupId, name, minutes)
         recompute()
         _events.tryEmit(EngineEvent.Added("Добавлено ${TimeText.minuteWord(minutes)}"))
+        return true
     }
 
     /** R16: проверка — в domain (Piggy.canTake); здесь запись. Возвращает текст причины отказа или null. */
@@ -541,10 +572,11 @@ object ControlEngine {
         recompute()
         val s = _state.value
         val g = s.group(groupId)?.today ?: return "Нет такой группы"
+        if (g.limitMin == 0) return "Сегодня «${g.group.name}» закрыты — время добавит только родитель"
         val nightMs = s.nightUntil?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
         return when (val r = Piggy.canTake(minutes, s.piggy, g.group, nightMs, s.breakUntilMs)) {
             Piggy.Take.Ok -> {
-                Graph.time.takeFromPiggy(s.day, groupId, g.group.name, minutes)
+                if (!Graph.time.takeFromPiggy(s.day, groupId, g.group.name, minutes)) return "В копилке столько нет"
                 recompute()
                 _events.tryEmit(EngineEvent.Added("Добавлено ${TimeText.minuteWord(minutes)}"))
                 null
@@ -556,13 +588,14 @@ object ControlEngine {
         }
     }
 
+    // Под тем же замком, что пересчёт: tick тоже пишет состояние дня (ревью M2, п. 15)
     suspend fun waiveNight() {
-        Graph.time.waiveNightToday(_state.value.day)
+        kotlinx.coroutines.withContext(Dispatchers.Default) { lock.withLock { Graph.time.waiveNightToday(_state.value.day) } }
         recompute()
     }
 
     suspend fun endBreak() {
-        Graph.time.endBreakEarly(_state.value.day, wallNow())
+        kotlinx.coroutines.withContext(Dispatchers.Default) { lock.withLock { Graph.time.endBreakEarly(_state.value.day, wallNow()) } }
         recompute()
     }
 
@@ -584,10 +617,14 @@ object ControlEngine {
 
     // ---- надёжные часы: сохранение
 
-    private fun encodeAnchor(a: ClockAnchor) = "${a.wallMs},${a.elapsedMs},${a.trustedMs}"
+    private fun encodeAnchor(a: ClockAnchor) = "${a.wallMs},${a.elapsedMs},${a.trustedMs},${a.boot}"
     private fun decodeAnchor(raw: String?): ClockAnchor? {
         val p = raw?.split(',')?.mapNotNull { it.toLongOrNull() } ?: return null
-        return if (p.size == 3) ClockAnchor(p[0], p[1], p[2]) else null
+        return when (p.size) {
+            3 -> ClockAnchor(p[0], p[1], p[2])
+            4 -> ClockAnchor(p[0], p[1], p[2], p[3].toInt())
+            else -> null
+        }
     }
 
     /** Для S-сценариев: сбросить накопленное (после подмены учёта). */
@@ -598,6 +635,8 @@ object ControlEngine {
         ledgerFromSaved = false
         fired.clear()
         anchor = null
+        lastScreenOnWall = null
+        lastAliveWall = Long.MIN_VALUE
         synchronized(overlayIntervals) { overlayIntervals.clear(); overlayStart = null }
     }
 

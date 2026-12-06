@@ -265,6 +265,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** R12/AB-14: новые приложения, пропущенные службой, — в группы по категории при открытии «Приложений». */
+    fun assignMissingApps() {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ru.atlas404.androidblock.control.AutoGroups.assignMissing(getApplication()) } }
+    }
+
     fun setBlocked(app: LaunchableApp, blocked: Boolean) {
         if (app.packageName in _protected.value) return
         viewModelScope.launch {

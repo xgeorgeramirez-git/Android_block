@@ -52,7 +52,7 @@ jobs:
 
       - name: Схема базы (для коммита в app/schemas)
         run: |
-          F=$(find app/schemas -name '*.json' 2>/dev/null | head -1)
+          F=$(find app/schemas -name '*.json' 2>/dev/null | sort -V | tail -1)
           if [ -n "$F" ]; then echo "SCHEMA_FILE=$F"; echo "SCHEMA_B64_BEGIN"; gzip -c "$F" | base64 -w0; echo; echo "SCHEMA_B64_END"; git status --porcelain app/schemas; fi
 
       - name: Ключ подписи из секретов

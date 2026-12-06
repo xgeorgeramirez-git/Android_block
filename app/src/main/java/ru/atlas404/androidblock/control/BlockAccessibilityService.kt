@@ -112,9 +112,12 @@ class BlockAccessibilityService : AccessibilityService() {
                 val gid = activeAppPackage()?.let { ControlEngine.state.value.pkgToGroup[it] }
                 plaques.lastMinute(e.warning.kind, e.groupName, e.warning.secondsLeft, e.piggyHelps, gid)
             }
-            is EngineEvent.Added -> plaques.added(e.text)
+            // В самой программе «Добавлено» показывает её экран — плашка не нужна (ревью M2, п. 17)
+            is EngineEvent.Added -> if (activeAppPackage() != packageName) plaques.added(e.text)
             is EngineEvent.Message -> {
                 if (plaques.messageShown) return
+                // Не поверх окна блокировки и уборки недавних: карточка перехватила бы жест (AB-31, ревью M2, п. 10)
+                if (overlay.isShown || cleanupActive) return
                 val active = activeAppPackage()
                 // Родитель пишет сообщение в программе — показываем, когда он из неё уйдёт
                 if (active == packageName) return
@@ -146,9 +149,8 @@ class BlockAccessibilityService : AccessibilityService() {
         override suspend fun addTime(info: BlockInfo, minutes: Int) {
             info.groupId?.let { ControlEngine.addBonus(it, minutes) }
         }
-        override suspend fun takePiggy(info: BlockInfo, minutes: Int) {
-            info.groupId?.let { ControlEngine.takePiggy(it, minutes) }
-        }
+        override suspend fun takePiggy(info: BlockInfo, minutes: Int): String? =
+            info.groupId?.let { ControlEngine.takePiggy(it, minutes) } ?: "Нет такой группы"
         override suspend fun waiveNight() = ControlEngine.waiveNight()
         override suspend fun parentModeOn() = ParentModeRepo.start(this@BlockAccessibilityService, "окно блокировки: PIN родителя")
         override suspend fun endBreak() = ControlEngine.endBreak()
@@ -251,7 +253,14 @@ class BlockAccessibilityService : AccessibilityService() {
             ru.atlas404.androidblock.DebugLog.i("окно уступает связи: $pkg")
             ru.atlas404.androidblock.DebugLog.i("окно блокировки убрано: вперёд вышел $pkg")
             overlay.hide()
+            if (::plaques.isInitialized) { plaques.hidePlaque(); plaques.hideMessage() }
             return
+        }
+        // Плашка за 1 минуту и сообщение тоже уступают звонку/SMS (R-16, AB-11, ревью M2, п. 1);
+        // непрочитанное сообщение покажется снова позже
+        if (pkg in snap.comms && hasActiveAppWindow(pkg) && ::plaques.isInitialized) {
+            plaques.hidePlaque()
+            plaques.hideMessage()
         }
         // Новый запуск блокируется всегда, даже в паузе после кнопки (ревью M1, N1)
         val decision = BlockDecision.decide(pkg, blocked, snap.protected)

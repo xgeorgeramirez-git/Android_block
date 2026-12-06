@@ -90,4 +90,23 @@ class TrustedClockTest {
         assertEquals(ms("2026-12-09T15:10:00"), step.trustedMs)
         assertFalse(step.changed)
     }
+
+    /** Ревью M2, п. 7: быстрая перезагрузка (elapsed снова больше прошлого) — по счётчику загрузок это новая загрузка. */
+    @Test
+    fun rebootDetectedByBootCountEvenIfElapsedIsLarger() {
+        val prev = ClockAnchor(wallMs = wed15, elapsedMs = 60_000L, trustedMs = wed15, boot = 7)
+        val threeHoursLater = wed15 + 3 * 3_600_000L
+        val step = TrustedClock.advance(prev, Now(threeHoursLater, 120_000L), boot = 8)
+        assertEquals(threeHoursLater, step.trustedMs)
+        assertEquals(false, step.changed)
+        assertEquals(8, step.anchor.boot)
+    }
+
+    @Test
+    fun sameBootCountFollowsElapsed() {
+        val prev = ClockAnchor(wallMs = wed15, elapsedMs = 60_000L, trustedMs = wed15, boot = 7)
+        val step = TrustedClock.advance(prev, Now(wed15 + 3_600_000L, 60_000L + 60_000L), boot = 7)
+        assertEquals(wed15 + 60_000L, step.trustedMs)
+        assertEquals(true, step.changed)
+    }
 }

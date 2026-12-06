@@ -153,13 +153,17 @@ class TimeStore(private val db: AppDatabase, private val log: EventLog) {
     }
 
     /** Ребёнок взял из копилки: трата в копилке + бонус «из копилки» на сегодня. Одной транзакцией. */
-    suspend fun takeFromPiggy(day: String, groupId: Long, groupName: String, minutes: Int) {
-        db.withTransaction {
+    /** Баланс проверяется внутри той же транзакции: двойное касание не уводит копилку в минус (ревью M2, п. 4). */
+    suspend fun takeFromPiggy(day: String, groupId: Long, groupName: String, minutes: Int): Boolean {
+        val ok = db.withTransaction {
+            if (minutes <= 0 || dao.piggyBalance() < minutes) return@withTransaction false
             val now = System.currentTimeMillis()
             dao.insertPiggy(PiggyEntity(ts = now, day = day, minutes = -minutes, kind = PiggyKind.TAKE, groupId = groupId, note = groupName))
             dao.insertBonus(BonusEntity(day = day, groupId = groupId, minutes = minutes, fromPiggy = true, createdAt = now))
+            true
         }
-        log.add(EventType.PIGGY, "взял из копилки $minutes мин в «$groupName»")
+        if (ok) log.add(EventType.PIGGY, "взял из копилки $minutes мин в «$groupName»")
+        return ok
     }
 
     suspend fun accruePiggy(day: String, minutes: Int, note: String) {

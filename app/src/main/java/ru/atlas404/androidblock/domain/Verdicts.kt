@@ -11,8 +11,8 @@ data class Verdict(val reasons: Set<Reason>, val groupId: Long?, val nightUntilM
     val main: Reason?
         get() = ORDER.firstOrNull { it in reasons }
 
-    /** Копилка поможет, только если нет запрета, запретных часов и перерыва. */
-    val piggyHelps: Boolean get() = !allowed && reasons.none { it in HOPELESS }
+    /** Копилка поможет, только если нет запрета, запретных часов и перерыва; в группу с лимитом 0 — нет (R3, R16, ревью M2). */
+    val piggyHelps: Boolean get() = !allowed && reasons.none { it in HOPELESS } && Reason.CLOSED_TODAY !in reasons
 
     /** «+N» от родителя поможет при тех же условиях (запрет, ночь и перерыв снимаются другими кнопками). */
     val bonusHelps: Boolean get() = !allowed && reasons.none { it in HOPELESS }

@@ -15,7 +15,7 @@ import ru.atlas404.androidblock.data.PinResult
 interface LimitHandler {
     suspend fun checkPin(pin: String): PinResult
     suspend fun addTime(info: BlockInfo, minutes: Int)
-    suspend fun takePiggy(info: BlockInfo, minutes: Int)
+    suspend fun takePiggy(info: BlockInfo, minutes: Int): String?
     suspend fun waiveNight()
     suspend fun parentModeOn()
     suspend fun endBreak()
@@ -59,7 +59,7 @@ class BlockOverlay(
         }
         override suspend fun checkPin(pin: String): PinResult = limit?.checkPin(pin) ?: PinResult.Wrong(0, 0)
         override suspend fun addTime(info: BlockInfo, minutes: Int) { limit?.addTime(info, minutes) }
-        override suspend fun takePiggy(info: BlockInfo, minutes: Int) { limit?.takePiggy(info, minutes) }
+        override suspend fun takePiggy(info: BlockInfo, minutes: Int): String? = limit?.takePiggy(info, minutes) ?: "Не получилось"
         override suspend fun waiveNight() { limit?.waiveNight() }
         override suspend fun parentModeOn() { limit?.parentModeOn() }
         override suspend fun endBreak() { limit?.endBreak() }

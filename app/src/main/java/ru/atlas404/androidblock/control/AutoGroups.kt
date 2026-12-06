@@ -53,6 +53,17 @@ object AutoGroups {
         if (fresh.isNotEmpty()) Graph.m2.put(NEW_APPS, (newApps() + fresh).joinToString(","))
     }
 
+    /**
+     * AB-14 / ревью M2, п. 11: приложения, поставленные, пока программа не работала (PACKAGE_ADDED пропущен), —
+     * при открытии «Приложений»: только те, для которых правила ещё нет.
+     */
+    suspend fun assignMissing(context: Context) {
+        if (Graph.m2.get(M2Settings.AUTOGROUP_DONE) != "1") return
+        val known = Graph.rules.all().map { it.packageName }.toSet()
+        val missing = SystemPackages.launchableApps(context).filter { it.place != AppPlace.WORK && it.packageName !in known }
+        if (missing.isNotEmpty()) assign(context, missing.map { it.packageName to it.label })
+    }
+
     suspend fun newApps(): Set<String> = Graph.m2.get(NEW_APPS).orEmpty().split(',').filter { it.isNotBlank() }.toSet()
 
     /** Родитель изменил статус приложения — отметка «новое» снимается. */
