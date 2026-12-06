@@ -332,6 +332,8 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun scheduleCleanup(pkg: String, fallback: Boolean) {
         pendingCleanups[pkg] = (pendingCleanups[pkg] ?: false) || fallback
         cleanupActive = true
+        // Отложенная уборка (недавние, открытые ребёнком) уступает основной
+        pendingJob?.cancel()
         if (cleanupJob?.isActive == true) return
         cleanupJob = scope.launch {
             try {
@@ -377,6 +379,7 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         cleanupJob?.cancel()
         settingsResetJob?.cancel()
+        pendingJob?.cancel()
         cleaningPkg = null
         cleanupActive = false
         stopTarget?.let { p ->
@@ -391,20 +394,26 @@ class BlockAccessibilityService : AccessibilityService() {
      * (без открытия недавних, без «Домой» в конце). Вызывается из опроса раз в 1,5 с, только когда
      * на экране рабочий стол/недавние и список не пуст.
      */
+    private var pendingJob: Job? = null
+    private var pendingTriedAt = 0L
+
     private fun tryPendingRecents() {
-        if (pendingRecents.isEmpty() || cleanupJob?.isActive == true || stopTarget != null) return
+        if (pendingRecents.isEmpty() || cleanupActive || cleanupJob?.isActive == true || pendingJob?.isActive == true || stopTarget != null) return
         if (ParentModeRepo.isActive(this)) return
         val now = SystemClock.elapsedRealtime()
+        if (now - pendingTriedAt < PENDING_TRY_MS) return
+        pendingTriedAt = now
         pendingRecents.entries.removeAll { now - it.value > PENDING_RECENTS_MS }
         val p = pendingRecents.keys.firstOrNull() ?: return
-        cleanupJob = scope.launch {
+        pendingJob = scope.launch {
             try {
                 val outcome = recents.cleanVisible(p, recentsLabels(p), recentsPackages())
+                ru.atlas404.androidblock.DebugLog.i("отложенная уборка $p: $outcome")
                 // Карточки не видно (недавние ещё не открыты) — ждём следующего раза; иначе (убрана, сомнение,
                 // не вышло) — больше не пытаемся, чтобы не дёргать недавние у ребёнка раз за разом
                 if (outcome != RecentsCleaner.Outcome.NO_CARD && outcome != RecentsCleaner.Outcome.SKIPPED) pendingRecents.remove(p)
             } finally {
-                cleanupActive = false
+                pendingJob = null
             }
         }
     }
@@ -739,6 +748,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val STUCK_CHECK_MS = 1_500L
         private const val CLEANUP_DELAY_MS = 500L
         private const val PENDING_RECENTS_MS = 30 * 60_000L
+        private const val PENDING_TRY_MS = 3_000L
         private const val SETTINGS_RESET_MS = 800L
         private const val SETTINGS_RESET_LOOP_MS = 2_000L
         private const val SETTINGS_PKG = "com.android.settings"

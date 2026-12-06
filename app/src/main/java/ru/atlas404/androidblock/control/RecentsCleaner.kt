@@ -146,7 +146,10 @@ class RecentsCleaner(
                 }
             }
         }
-        if (first == null && visible) return Outcome.NO_CARD to RecentsCard.NO_CARD
+        if (first == null && visible) {
+            ru.atlas404.androidblock.DebugLog.i("недавние ребёнка: ${(last as? CardPick.Doubt)?.reason}; ${describe().take(600)}")
+            return Outcome.NO_CARD to RecentsCard.NO_CARD
+        }
         if (first == null) {
             // Данные для подгонки под прошивку: что было на экране недавних
             val snap = describe()
