@@ -80,7 +80,7 @@ class S11RecentsCardTest {
 
     @Test
     fun exactCardIsSwipedAway() {
-        useFakeRecents(label, "Другое")
+        useFakeRecents(label, "Other")
         blockAndWaitCleanup()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
