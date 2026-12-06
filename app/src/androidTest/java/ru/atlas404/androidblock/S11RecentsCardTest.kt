@@ -16,8 +16,8 @@ import ru.atlas404.androidblock.control.RecentsTestHook
 import ru.atlas404.androidblock.control.SystemPackages
 
 /**
- * FB-17: после блокировки программа смахивает карточку запрещённого в недавних — только с точным названием,
- * при сомнении ничего. Экран недавних — как у Meizu (FakeRecentsActivity): Pixel Launcher эмулятора
+ * FB-17/FB-22: после блокировки программа смахивает карточку запрещённого в недавних — только с точным названием,
+ * при сомнении ничего; «Понятно», нажатая сразу, уборку не обрывает. Экран недавних — как у Meizu (FakeRecentsActivity): Pixel Launcher эмулятора
  * карточки службам спецвозможностей не отдаёт (снимок CI 05.12: 7 узлов, карточек нет).
  */
 @RunWith(AndroidJUnit4::class)
@@ -63,51 +63,64 @@ class S11RecentsCardTest {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         RecentsTestHook.openRecents = null
         RecentsTestHook.extraPackages = emptySet()
-        if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
+        if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
         FakeRecentsActivity.current?.finish()
         Device.waitUntil(5_000) { FakeRecentsActivity.current == null }
         Device.ui.pressHome()
     }
 
     /**
-     * Ребёнок открыл запрещённое и СРАЗУ нажал «На рабочий стол» (заказчица 06.12.2026: «нажал — и закрылось»):
-     * окно закрывается мгновенно, уборка бросается. Потом ребёнок сам открывает недавние (тест открывает
-     * экран как у Meizu/HyperOS) — программа смахивает карточку, которую не успела убрать.
+     * FB-22: ребёнок открыл запрещённое и СРАЗУ нажал «Понятно», пока программа убирает карточку из недавних
+     * (экран как у Meizu/HyperOS открывает тест под окном блокировки). Текст и кнопка сразу сменяются на
+     * «Закрываю приложение…», окно ждёт конца уборки (не дольше 3 с) и закрывается — карточка убрана.
+     * Возвращает (мс до «Закрываю…», мс до закрытия окна).
      */
-    private fun blockPressHomeThenOpenRecents(): Long {
+    private fun blockAndPressOkAtOnce(): Pair<Long, Long> {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         RecentsTestHook.resetHistory = true
         TestState.block(contacts)
         Thread.sleep(500)
         Device.launchApp(contacts)
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", Device.waitUntil(8_000) { BlockOverlay.visible })
-        val t0 = android.os.SystemClock.uptimeMillis()
-        Device.click("На рабочий стол")
-        Device.waitUntil(3_000) { !BlockOverlay.visible }
-        val reaction = android.os.SystemClock.uptimeMillis() - t0
-        Thread.sleep(1_000)
         Device.shell(fakeCmd)
-        Device.waitUntil(10_000) { lastRecentsEvent()?.contains("недавние открыл ребёнок") == true }
-        return reaction
+        BlockOverlay.closingShown = false
+        val t0 = android.os.SystemClock.uptimeMillis()
+        Device.click("Понятно")
+        Device.waitUntil(2_000) { BlockOverlay.closingShown }
+        val toClosing = android.os.SystemClock.uptimeMillis() - t0
+        if (BlockOverlay.visible) {
+            assertTrue(
+                "нет надписи «Закрываю приложение…»: ${Device.describeScreen()}",
+                Device.waitUntil(1_000) { Device.ui.hasObject(By.text("Закрываю приложение…")) || !BlockOverlay.visible },
+            )
+            if (BlockOverlay.visible) Device.screenshot("s11-closing")
+            assertTrue("кнопка «Понятно» осталась после нажатия", !Device.ui.hasObject(By.text("Понятно")) || !BlockOverlay.visible)
+        }
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
+        val toClosed = android.os.SystemClock.uptimeMillis() - t0
+        Device.waitUntil(10_000) { lastRecentsEvent() != null }
+        return toClosing to toClosed
     }
 
     @Test
     fun exactCardIsSwipedAway() {
         // Подпись как у HyperOS: «название,состояние» (FB-19, журнал Xiaomi 06.12.2026)
         useFakeRecents("$label,Unpinned", "Other,Unpinned")
-        val reaction = blockPressHomeThenOpenRecents()
+        val (toClosing, toClosed) = blockAndPressOkAtOnce()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
-        Device.metric("FB-19 кнопка: ${reaction} мс; недавние открыл ребёнок: $result; смахнуты: $removed")
-        assertTrue("«На рабочий стол» сработала не сразу: $reaction мс", reaction < 1_500)
+        Device.metric("FB-22 «Понятно»: «Закрываю…» через $toClosing мс, окно закрыто через $toClosed мс; уборка: $result; смахнуты: $removed")
+        assertTrue("«Понятно» сработала не сразу: $toClosing мс", toClosing < 1_000)
+        assertTrue("окно после «Понятно» висело $toClosed мс", toClosed < 4_500)
         assertTrue("карточка не убрана: $result", result?.contains("карточка убрана") == true)
         assertEquals("смахнута не та карточка", listOf("$label,Unpinned"), removed)
+        assertTrue("после закрытия окна не рабочий стол: ${Device.describeScreen()}", Device.waitUntil(5_000) { Device.ui.currentPackageName != Device.context.packageName })
     }
 
     @Test
     fun twoCardsWithTheSameNameAreLeftAlone() {
         useFakeRecents(label, label)
-        blockPressHomeThenOpenRecents()
+        blockAndPressOkAtOnce()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
         Device.metric("FB-17 две карточки с одним названием: $result; смахнуты: $removed")

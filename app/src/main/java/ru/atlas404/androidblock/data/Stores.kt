@@ -96,7 +96,10 @@ class SecurityStore(private val dao: SettingDao, private val log: EventLog) {
         val stored = dao.get(key) ?: return PinResult.Wrong(PinLockout.attemptsLeft(state), 0)
         val t0 = SystemClock.elapsedRealtime()
         val ok = withContext(Dispatchers.Default) { SecretHasher.verify(secret, stored) }
-        ru.atlas404.androidblock.DebugLog.i("проверка секрета: ${SystemClock.elapsedRealtime() - t0} мс")
+        val took = SystemClock.elapsedRealtime() - t0
+        ru.atlas404.androidblock.DebugLog.i("проверка секрета: $took мс")
+        // Заказчица 06.12.2026: «долго, но пускает» (Xiaomi) — время проверки в журнал, чтобы видеть на телефоне
+        log.add(EventType.PIN_TIME, "проверка ${if (key == PIN_HASH) "PIN" else "кода восстановления"}: $took мс")
         return if (ok) {
             saveLockout(PinLockout.onSuccess())
             PinResult.Ok

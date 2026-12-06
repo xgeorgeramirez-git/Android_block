@@ -69,6 +69,8 @@ object EventType {
     const val HEAL = "HEAL"
     /** FB-17: уборка карточки из недавних (результат). */
     const val RECENTS = "RECENTS"
+    /** Сколько длилась проверка PIN / кода восстановления (мс). */
+    const val PIN_TIME = "PIN_TIME"
 }
 
 @Dao

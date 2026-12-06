@@ -39,7 +39,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     @Volatile private var setupDone = false
 
-    /** После кнопки «На рабочий стол» — короткая пауза, пока окна закрываются. */
+    /** После кнопки «Понятно» — короткая пауза, пока окна закрываются. */
     private var quietUntil = 0L
 
     override fun onServiceConnected() {
@@ -60,12 +60,10 @@ class BlockAccessibilityService : AccessibilityService() {
                         .putExtra(ru.atlas404.androidblock.MainActivity.EXTRA_PARENT_UNLOCK, true),
                 )
             },
-            // Кнопки окна срабатывают сразу (заказчица 06.12.2026: «нажал — и закрылось»). Уборка недавних
-            // и «Остановить» бросаются; недоубранная карточка смахнётся, когда ребёнок сам откроет недавние
-            defer = { _ ->
-                interruptCleanup()
-                false
-            },
+            // FB-22: «Понятно» — окно уже показывает «Закрываю приложение…»; ждём конца уборки недавних
+            // (не дольше CLOSING_MAX_MS), затем окно закрывается
+            onClosing = { done -> finishAfterCleanup(done) },
+            beforePin = { interruptCleanup() },
         )
         recents = RecentsCleaner(this, overlay)
         setupDone = runCatching { kotlinx.coroutines.runBlocking { Graph.security.isSetUp() } }.getOrDefault(false)
@@ -101,8 +99,8 @@ class BlockAccessibilityService : AccessibilityService() {
                 val pkg = activeAppPackage()
                 heartbeat(pkg)
                 pkg ?: continue
-                // FB-19: ребёнок открыл недавние — смахнуть карточку, которую не успели убрать
-                if (pendingRecents.isNotEmpty() && (pkg in recentsPackages() || pkg in RecentsTestHook.extraPackages)) tryPendingRecents()
+                // FB-21 (журнал Xiaomi 0.1.12): жест в недавних, которые открыл сам ребёнок, открыл чужое приложение
+                // (Sota Connect) — недавние, которыми пользуется ребёнок, программа не трогает
                 lastPollAt = System.currentTimeMillis()
                 if (pkg == packageName) continue
                 if (ParentModeRepo.isActive(this@BlockAccessibilityService)) {
@@ -322,18 +320,10 @@ class BlockAccessibilityService : AccessibilityService() {
     private val pendingCleanups = LinkedHashMap<String, Boolean>()
     @Volatile private var cleaningPkg: String? = null
 
-    /**
-     * Карточки, которые не удалось убрать, потому что ребёнок сразу нажал кнопку окна: пакет → когда.
-     * Смахиваются, когда ребёнок сам откроет недавние ([tryPendingRecents]); живут 30 минут.
-     */
-    private val pendingRecents = LinkedHashMap<String, Long>()
-
     /** Очередь уборки: по одному приложению за раз, второе заблокированное не теряется (ревью 0.1.10, M1). */
     private fun scheduleCleanup(pkg: String, fallback: Boolean) {
         pendingCleanups[pkg] = (pendingCleanups[pkg] ?: false) || fallback
         cleanupActive = true
-        // Отложенная уборка (недавние, открытые ребёнком) уступает основной
-        pendingJob?.cancel()
         if (cleanupJob?.isActive == true) return
         cleanupJob = scope.launch {
             try {
@@ -348,7 +338,6 @@ class BlockAccessibilityService : AccessibilityService() {
                     cleaningPkg = p
                     val outcome = recents.clean(p, recentsLabels(p), recentsPackages())
                     cleaningPkg = null
-                    if (outcome == RecentsCleaner.Outcome.REMOVED) pendingRecents.remove(p)
                     val needFallback = outcome == RecentsCleaner.Outcome.NO_CARD || outcome == RecentsCleaner.Outcome.DOUBT ||
                         outcome == RecentsCleaner.Outcome.NOT_REMOVED
                     if (withFallback && needFallback) {
@@ -365,56 +354,51 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var closingJob: Job? = null
+
     /**
-     * Ребёнок нажал кнопку окна: всё, что программа делала поверх экрана, бросается сразу —
-     * уборка недавних, сброс Настроек, «Остановить». Карточки, которые не успели убрать, — в [pendingRecents].
+     * FB-22: ребёнок нажал «Понятно». Окно показывает «Закрываю приложение…», пока программа убирает
+     * карточку из недавних (в 0.1.12 мгновенная кнопка обрывала уборку — карточка оставалась).
+     * Уборка кончилась — окно закрывается сразу; не кончилась за [CLOSING_MAX_MS] — бросается.
      */
-    private fun interruptCleanup() {
-        val now = SystemClock.elapsedRealtime()
-        cleaningPkg?.let { pendingRecents[it] = now }
-        pendingCleanups.keys.forEach { pendingRecents[it] = now }
+    private fun finishAfterCleanup(done: () -> Unit) {
+        if (closingJob?.isActive == true) return
+        val t0 = SystemClock.elapsedRealtime()
+        val busy = { cleanupActive || stopTarget != null }
+        if (!busy()) {
+            done()
+            return
+        }
+        closingJob = scope.launch {
+            while (busy() && SystemClock.elapsedRealtime() - t0 < CLOSING_MAX_MS) delay(100)
+            val waited = SystemClock.elapsedRealtime() - t0
+            if (busy()) {
+                interruptCleanup("время ожидания вышло")
+            } else {
+                ru.atlas404.androidblock.Diagnostics.log(EventType.RECENTS, "«Понятно»: окно закрыто через $waited мс, уборка закончена")
+            }
+            done()
+        }
+    }
+
+    /**
+     * Бросить всё, что программа делала поверх экрана: уборку недавних, сброс Настроек, «Остановить».
+     * Недавние, которые потом откроет сам ребёнок, программа не трогает (FB-21).
+     */
+    private fun interruptCleanup(why: String = "нажата «Ввести PIN»") {
+        val left = listOfNotNull(cleaningPkg) + pendingCleanups.keys
         pendingCleanups.clear()
         if (cleanupJob?.isActive == true || settingsResetJob?.isActive == true) {
-            ru.atlas404.androidblock.Diagnostics.log(EventType.RECENTS, "уборка прервана кнопкой окна; позже: ${pendingRecents.keys}")
+            ru.atlas404.androidblock.Diagnostics.log(EventType.RECENTS, "уборка прервана ($why): $left")
         }
         cleanupJob?.cancel()
         settingsResetJob?.cancel()
-        pendingJob?.cancel()
         cleaningPkg = null
         cleanupActive = false
         stopTarget?.let { p ->
             stopTarget = null
             stopInProgress = false
-            ru.atlas404.androidblock.Diagnostics.log(EventType.FORCE_STOP, "$p: прервано кнопкой окна")
-        }
-    }
-
-    /**
-     * Ребёнок сам открыл недавние, а там карточка, которую не успели убрать, — смахнуть сейчас
-     * (без открытия недавних, без «Домой» в конце). Вызывается из опроса раз в 1,5 с, только когда
-     * на экране рабочий стол/недавние и список не пуст.
-     */
-    private var pendingJob: Job? = null
-    private var pendingTriedAt = 0L
-
-    private fun tryPendingRecents() {
-        if (pendingRecents.isEmpty() || cleanupActive || cleanupJob?.isActive == true || pendingJob?.isActive == true || stopTarget != null) return
-        if (ParentModeRepo.isActive(this)) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - pendingTriedAt < PENDING_TRY_MS) return
-        pendingTriedAt = now
-        pendingRecents.entries.removeAll { now - it.value > PENDING_RECENTS_MS }
-        val p = pendingRecents.keys.firstOrNull() ?: return
-        pendingJob = scope.launch {
-            try {
-                val outcome = recents.cleanVisible(p, recentsLabels(p), recentsPackages())
-                ru.atlas404.androidblock.DebugLog.i("отложенная уборка $p: $outcome")
-                // Карточки не видно (недавние ещё не открыты) — ждём следующего раза; иначе (убрана, сомнение,
-                // не вышло) — больше не пытаемся, чтобы не дёргать недавние у ребёнка раз за разом
-                if (outcome != RecentsCleaner.Outcome.NO_CARD && outcome != RecentsCleaner.Outcome.SKIPPED) pendingRecents.remove(p)
-            } finally {
-                pendingJob = null
-            }
+            ru.atlas404.androidblock.Diagnostics.log(EventType.FORCE_STOP, "$p: прервано ($why)")
         }
     }
 
@@ -747,13 +731,13 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
         private const val CLEANUP_DELAY_MS = 500L
-        private const val PENDING_RECENTS_MS = 30 * 60_000L
-        private const val PENDING_TRY_MS = 3_000L
+        /** FB-22: после «Понятно» окно ждёт конца уборки недавних не дольше 3 с. */
+        private const val CLOSING_MAX_MS = 3_000L
         private const val SETTINGS_RESET_MS = 800L
         private const val SETTINGS_RESET_LOOP_MS = 2_000L
         private const val SETTINGS_PKG = "com.android.settings"
 
-        /** Уборка недавних запланирована или идёт (FB-17); кнопки окна в это время откладываются. Для S-сценариев тоже. */
+        /** Уборка недавних запланирована или идёт (FB-17); «Понятно» в это время ждёт её конца (FB-22). Для S-сценариев тоже. */
         @Volatile var cleanupActive = false
             private set
 

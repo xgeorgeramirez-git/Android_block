@@ -7,7 +7,10 @@
     <!-- Экран блокировки -->
     <string name="block_title">Приложение «%1$s» запрещено родителем</string>
     <string name="block_hint">Остальные приложения работают как обычно.</string>
-    <string name="block_to_home">На рабочий стол</string>
+    <string name="block_lock" translatable="false">🔒</string>
+    <string name="block_ok">Понятно</string>
+    <string name="block_closing">Закрываю приложение…</string>
+    <string name="block_closing_hint">Подожди пару секунд</string>
     <string name="guard_title">Нужен PIN родителя</string>
     <string name="guard_hint">Эти настройки меняет только родитель. Обои, звук, экран, уведомления, Wi-Fi и Bluetooth — открыты.</string>
     <string name="guard_enter_pin">Ввести PIN</string>

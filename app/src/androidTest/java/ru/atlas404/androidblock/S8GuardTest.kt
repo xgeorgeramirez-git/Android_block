@@ -33,7 +33,7 @@ class S8GuardTest {
     fun tearDown() {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
         ParentModeRepo.stop(Device.context)
-        if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
+        if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
         Device.ui.pressHome()
     }
 
@@ -75,7 +75,7 @@ class S8GuardTest {
         }
         Device.metric("FB-16: $events")
         assertTrue("окно пропало до нажатия", BlockOverlay.visible)
-        Device.click("На рабочий стол")
+        Device.click("Понятно")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
         Thread.sleep(1_500)
         // Как со значка: MAIN/LAUNCHER выводит прежнюю задачу Настроек, если она есть

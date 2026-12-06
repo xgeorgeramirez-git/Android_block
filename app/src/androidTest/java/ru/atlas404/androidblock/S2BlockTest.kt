@@ -41,7 +41,7 @@ class S2BlockTest {
     @After
     fun tearDown() {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
-        if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
+        if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
         Device.ui.pressHome()
     }
 
@@ -85,7 +85,7 @@ class S2BlockTest {
         }
         assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
         assertNotEquals("после уборки на экране запрещённое", contacts, Device.ui.currentPackageName)
-        Device.click("На рабочий стол")
+        Device.click("Понятно")
         assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
         // Уборка не должна ломать приложение: после снятия запрета оно запускается как обычно
         // (после принудительной остановки система до ~20 с не даёт его запустить — повторяем запуск до 40 с).
@@ -121,9 +121,9 @@ class S2BlockTest {
                 shown = Device.waitUntil(12_000) { BlockOverlay.visible }
             }
             assertTrue("запуск ${i + 1}: окно не появилось; ${Device.packageState(contacts)}; ${Device.describeScreen()}", shown)
-            // Пока идёт уборка недавних (FB-17), кнопка окна откладывается — ждём её конца
+            // Пока идёт уборка недавних (FB-17), «Понятно» ждёт её конца — ждём её сами
             Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
-            Device.click("На рабочий стол")
+            Device.click("Понятно")
             assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
             Thread.sleep(1_500)
         }

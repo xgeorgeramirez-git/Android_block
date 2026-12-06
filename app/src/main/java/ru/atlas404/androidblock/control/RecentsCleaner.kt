@@ -81,53 +81,31 @@ class RecentsCleaner(
         return result.first
     }
 
-    /**
-     * Недавние уже открыл сам ребёнок: смахнуть карточку, которую не успели убрать (кнопка окна нажата сразу).
-     * Недавние не открываем, «Домой» не жмём, окна блокировки не нужно; молча, если карточки нет.
-     */
-    suspend fun cleanVisible(pkg: String, labels: Set<String>, recentsPackages: Set<String>): Outcome {
-        if (inProgress) return Outcome.SKIPPED
-        inProgress = true
-        geometry = null
-        val result = try {
-            run(labels, recentsPackages + RecentsTestHook.extraPackages, visible = true)
-        } finally {
-            overlay.setPassThrough(false)
-            inProgress = false
-        }
-        if (result.first != Outcome.NO_CARD) {
-            Diagnostics.log(EventType.RECENTS, "$pkg (недавние открыл ребёнок): ${result.second}${geometry?.let { "; $it" } ?: ""}")
-        }
-        return result.first
-    }
-
     private var opened = false
     private var geometry: String? = null
 
     private fun openRecents(): Boolean =
         RecentsTestHook.openRecents?.invoke() ?: service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
 
-    private suspend fun run(labels: Set<String>, recentsPackages: Set<String>, visible: Boolean = false): Pair<Outcome, String> {
+    private suspend fun run(labels: Set<String>, recentsPackages: Set<String>): Pair<Outcome, String> {
         if (labels.isEmpty()) return Outcome.DOUBT to "сомнение: название есть и у другого приложения — не трогаю"
         // Окна блокировки нет (например, вперёд вышел звонок) — недавние не открываем
-        if (!visible && !overlay.isShown) return Outcome.NO_OVERLAY to "окна блокировки нет — недавние не открываю"
+        if (!overlay.isShown) return Outcome.NO_OVERLAY to "окна блокировки нет — недавние не открываю"
         collect(labels, recentsPackages)
         val before = lastSignature // экран до «Недавних» (рабочий стол)
-        if (!visible) {
-            if (!openRecents()) return Outcome.NO_CARD to "недавние не открылись"
-            opened = true
-        }
+        if (!openRecents()) return Outcome.NO_CARD to "недавние не открылись"
+        opened = true
         val startedAt = SystemClock.elapsedRealtime()
-        var retried = visible
+        var retried = false
         val screen = screenBox()
         // Недавние открываются с анимацией: карточка выбрана, только если два чтения подряд дали ту же рамку
         var last: CardPick = CardPick.Doubt("недавние не открылись")
         var prev: Box? = null
         var first: CardPick.Found? = null
-        val until = SystemClock.elapsedRealtime() + if (visible) VISIBLE_WAIT_MS else OPEN_WAIT_MS
+        val until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS
         while (SystemClock.elapsedRealtime() < until) {
             delay(READ_GAP_MS)
-            if (!visible && !overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
+            if (!overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
             last = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
             val card = (last as? CardPick.Found)?.card
             if (card != null && card == prev) {
@@ -146,12 +124,6 @@ class RecentsCleaner(
                 }
             }
         }
-        if (first == null && visible) {
-            val reason = (last as? CardPick.Doubt)?.reason ?: "карточка не стоит на месте"
-            ru.atlas404.androidblock.DebugLog.i("недавние ребёнка: $reason; ${describe().take(600)}")
-            // Карточки нет (ребёнок ещё не в недавних) — молча ждём; сомнение — в журнал, больше не пытаемся
-            return (if (reason == RecentsCard.NO_CARD || reason.startsWith("надпись есть")) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: $reason"
-        }
         if (first == null) {
             // Данные для подгонки под прошивку: что было на экране недавних
             val snap = describe()
@@ -165,7 +137,7 @@ class RecentsCleaner(
         geometry = "карточка ${card.width}x${card.height} в (${card.left},${card.top}), экран ${screen.width}x${screen.height}, " +
             "жесты ${first.swipes.joinToString("+") { it.name.lowercase() }}"
         for (s in first.swipes) {
-            if (!visible && !overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
+            if (!overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
             if (!recentsActive(recentsPackages)) return Outcome.NOT_REMOVED to "недавние закрылись — не смахиваю"
             // Прямо перед жестом — карточка на том же месте (список не едет)
             val now = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
@@ -332,7 +304,6 @@ class RecentsCleaner(
         private const val SETTLE_MS = 600L
         private const val READ_GAP_MS = 300L
         private const val RETRY_AFTER_MS = 1_500L
-        private const val VISIBLE_WAIT_MS = 1_000L
         private const val GESTURE_MS = 250L
         private const val MAX_NODES = 800
 
