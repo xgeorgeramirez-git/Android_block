@@ -30,23 +30,17 @@ class S11RecentsCardTest {
     }
     private val label by lazy { SystemPackages.label(Device.context, contacts) }
 
+    private var fakeCmd = ""
+
     private fun useFakeRecents(vararg cards: String) {
         val ctx = Device.context
         RecentsTestHook.extraPackages = setOf(ctx.packageName)
         RecentsTestHook.resetHistory = true
-        // Системной командой: запуск из программы сразу после «Домой» Android задерживает до 5 с (AB-15),
-        // и тест через раз не дожидался экрана (CI 06.12). Настоящие недавние открываются без задержки.
-        val cmd = "am start -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} ${cards.joinToString(",")}"
-        // В отдельном потоке: служба зовёт крючок из главного потока, а UiAutomation в это время может быть
-        // занят тестом (ожидание простоя главного потока) — взаимная блокировка (CI 06.12)
-        RecentsTestHook.openRecents = {
-            Thread {
-                runCatching {
-                    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
-                }
-            }.start()
-            true
-        }
+        // Экран недавних открывает сам тест сразу после блокировки (команда оболочки — без задержки Android
+        // после «Домой», AB-15; запуск из программы и из её потоков задерживался или блокировался — CI 06.12).
+        // Программа на «открыть недавние» ничего не делает и ищет карточку, как в настоящих недавних.
+        fakeCmd = "am start -W -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} ${cards.joinToString(",")}"
+        RecentsTestHook.openRecents = { true }
     }
 
     private fun lastRecentsEvent(): String? = kotlinx.coroutines.runBlocking {
@@ -79,6 +73,7 @@ class S11RecentsCardTest {
         Thread.sleep(500)
         Device.launchApp(contacts)
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", Device.waitUntil(8_000) { BlockOverlay.visible })
+        Device.shell(fakeCmd)
         assertTrue("уборка не началась", Device.waitUntil(5_000) { lastRecentsEvent() != null || BlockAccessibilityService.cleanupActive })
         Device.waitUntil(20_000) { lastRecentsEvent() != null }
     }
