@@ -4,7 +4,7 @@
     <application>
         <activity
             android:name=".FakeRecentsActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity="ru.atlas404.androidblock.fakerecents"
             android:theme="@android:style/Theme.Material.NoActionBar" />

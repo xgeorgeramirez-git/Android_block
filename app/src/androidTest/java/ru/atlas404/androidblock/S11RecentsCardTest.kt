@@ -34,13 +34,12 @@ class S11RecentsCardTest {
         val ctx = Device.context
         RecentsTestHook.extraPackages = setOf(ctx.packageName)
         RecentsTestHook.resetHistory = true
+        // Системной командой: запуск из программы сразу после «Домой» Android задерживает до 5 с (AB-15),
+        // и тест через раз не дожидался экрана (CI 06.12). Настоящие недавние открываются без задержки.
+        val cmd = "am start -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} ${cards.joinToString(",")}"
         RecentsTestHook.openRecents = {
             runCatching {
-                ctx.startActivity(
-                    Intent(ctx, FakeRecentsActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        .putExtra(FakeRecentsActivity.EXTRA_LABELS, arrayOf(*cards)),
-                )
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
             }.isSuccess
         }
     }
@@ -80,7 +79,7 @@ class S11RecentsCardTest {
 
     @Test
     fun exactCardIsSwipedAway() {
-        useFakeRecents(label, "Другое приложение")
+        useFakeRecents(label, "Другое")
         blockAndWaitCleanup()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
