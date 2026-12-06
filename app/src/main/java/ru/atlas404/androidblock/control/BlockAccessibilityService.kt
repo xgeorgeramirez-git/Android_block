@@ -481,6 +481,9 @@ class BlockAccessibilityService : AccessibilityService() {
             stuckCheck = scope.launch {
                 delay(STUCK_CHECK_MS)
                 if (!overlay.isShown || !hasAppWindow(pkg)) return@launch
+                // FB-19: идёт уборка недавних — недавние уже закрыли приложение; «Назад»/«Домой» отсюда закрыли бы
+                // их посреди уборки (карточка не смахнута, пошёл бы запасной путь). Уборка сама кончает «Домой»
+                if (RecentsCleaner.inProgress) return@launch
                 // Окно ещё в списке — медленная анимация или плавающее окно. «Назад» (закрывает плавающее
                 // окно, если оно в фокусе — окно блокировки фокус не берёт), затем второй «Домой» и вторая проверка.
                 performGlobalAction(GLOBAL_ACTION_BACK)
