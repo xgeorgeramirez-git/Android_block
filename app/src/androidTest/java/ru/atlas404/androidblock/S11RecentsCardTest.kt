@@ -69,6 +69,9 @@ class S11RecentsCardTest {
     }
 
     private fun blockAndWaitCleanup() {
+        // Память «недавно убирали» — чистая перед самой блокировкой (поздние события прошлого сценария её не съедят)
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
+        RecentsTestHook.resetHistory = true
         TestState.block(contacts)
         Thread.sleep(500)
         Device.launchApp(contacts)

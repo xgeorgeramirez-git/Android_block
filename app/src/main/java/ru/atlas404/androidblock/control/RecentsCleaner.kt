@@ -97,8 +97,6 @@ class RecentsCleaner(
         opened = true
         val startedAt = SystemClock.elapsedRealtime()
         var retried = false
-        var prevSig: Int? = null
-        var sameSig = 0
         val screen = screenBox()
         // Недавние открываются с анимацией: карточка выбрана, только если два чтения подряд дали ту же рамку
         var last: CardPick = CardPick.Doubt("недавние не открылись")
@@ -124,12 +122,7 @@ class RecentsCleaner(
                     retried = true
                     openRecents()
                 }
-            } else {
-                // Недавние открыты и не меняются, а карточки нет — не ждём до конца (кнопка окна ждёт нас)
-                sameSig = if (sig == prevSig) sameSig + 1 else 0
-                if (sameSig >= 3 && elapsed >= SETTLED_MIN_MS) break
             }
-            prevSig = sig
         }
         if (first == null) {
             // Данные для подгонки под прошивку: что было на экране недавних
@@ -302,12 +295,15 @@ class RecentsCleaner(
 
     companion object {
         private const val REPEAT_MS = 20_000L
-        /** Недавние на слабом телефоне открываются не сразу; ждём до 7 с (окно блокировки всё это время на экране). */
-        private const val OPEN_WAIT_MS = 7_000L
-        private const val SETTLE_MS = 900L
+        /**
+         * Недавние на телефоне открываются за доли секунды (Meizu, HyperOS — журналы 06.12); ждём до 4,5 с
+         * (кнопка окна блокировки это время ждёт). Раньше конец по «экран перестал меняться» — нельзя:
+         * рабочий стол после «Домой» тоже меняется и успокаивается (CI 06.12).
+         */
+        private const val OPEN_WAIT_MS = 4_500L
+        private const val SETTLE_MS = 600L
         private const val READ_GAP_MS = 300L
         private const val RETRY_AFTER_MS = 1_500L
-        private const val SETTLED_MIN_MS = 1_200L
         private const val GESTURE_MS = 250L
         private const val MAX_NODES = 800
 

@@ -709,7 +709,7 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val FORCE_STOP_ENABLED = true
         private const val STOP_REPEAT_MS = 30_000L
         private const val STUCK_CHECK_MS = 1_500L
-        private const val CLEANUP_DELAY_MS = 700L
+        private const val CLEANUP_DELAY_MS = 500L
         private const val MAX_DEFER_MS = 15_000L
         private const val SETTINGS_RESET_MS = 800L
         private const val SETTINGS_RESET_LOOP_MS = 2_000L

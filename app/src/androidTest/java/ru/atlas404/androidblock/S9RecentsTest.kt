@@ -33,6 +33,8 @@ class S9RecentsTest {
         TestState.configured()
         ParentModeRepo.stop(Device.context)
         Device.wakeAndUnlock()
+        // Уборка недавних от прошлого сценария кончается «Домой» — дождаться, чтобы не закрыла программу посреди сценария
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
     }
 
     @After
