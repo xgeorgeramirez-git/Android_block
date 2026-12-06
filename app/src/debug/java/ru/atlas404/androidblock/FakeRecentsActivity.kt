@@ -17,7 +17,8 @@ class FakeRecentsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
-        val labels = intent.getStringArrayExtra(EXTRA_LABELS).orEmpty()
+        // «;» в подписи — запятая (команда оболочки делит список по запятой): «Contacts;Unpinned» → «Contacts,Unpinned»
+        val labels = intent.getStringArrayExtra(EXTRA_LABELS).orEmpty().map { it.replace(';', ',') }
         val dm = resources.displayMetrics
         val w = (dm.widthPixels * 0.44).toInt()
         val h = (dm.heightPixels * 0.5).toInt()

@@ -39,7 +39,8 @@ class S11RecentsCardTest {
         // Экран недавних открывает сам тест сразу после блокировки (команда оболочки — без задержки Android
         // после «Домой», AB-15; запуск из программы и из её потоков задерживался или блокировался — CI 06.12).
         // Программа на «открыть недавние» ничего не делает и ищет карточку, как в настоящих недавних.
-        fakeCmd = "am start -W -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} ${cards.joinToString(",")}"
+        fakeCmd = "am start -W -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} " +
+            cards.joinToString(",") { it.replace(',', ';') }
         RecentsTestHook.openRecents = { true }
     }
 

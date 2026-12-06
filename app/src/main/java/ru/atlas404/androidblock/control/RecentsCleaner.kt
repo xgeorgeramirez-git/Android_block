@@ -147,8 +147,10 @@ class RecentsCleaner(
             }
         }
         if (first == null && visible) {
-            ru.atlas404.androidblock.DebugLog.i("недавние ребёнка: ${(last as? CardPick.Doubt)?.reason}; ${describe().take(600)}")
-            return Outcome.NO_CARD to RecentsCard.NO_CARD
+            val reason = (last as? CardPick.Doubt)?.reason ?: "карточка не стоит на месте"
+            ru.atlas404.androidblock.DebugLog.i("недавние ребёнка: $reason; ${describe().take(600)}")
+            // Карточки нет (ребёнок ещё не в недавних) — молча ждём; сомнение — в журнал, больше не пытаемся
+            return (if (reason == RecentsCard.NO_CARD || reason.startsWith("надпись есть")) Outcome.NO_CARD else Outcome.DOUBT) to "не смахиваю: $reason"
         }
         if (first == null) {
             // Данные для подгонки под прошивку: что было на экране недавних
