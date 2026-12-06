@@ -42,6 +42,8 @@ class S2BlockTest {
     fun tearDown() {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
+        // «Понятно» закрывает окно после уборки (≤ 3 с) — следующий сценарий не должен застать «Закрываю…»
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
         Device.ui.pressHome()
     }
 
@@ -86,7 +88,7 @@ class S2BlockTest {
         assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
         assertNotEquals("после уборки на экране запрещённое", contacts, Device.ui.currentPackageName)
         Device.click("Понятно")
-        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        assertTrue("окно не убралось", Device.waitUntil(5_000) { !BlockOverlay.visible })
         // Уборка не должна ломать приложение: после снятия запрета оно запускается как обычно
         // (после принудительной остановки система до ~20 с не даёт его запустить — повторяем запуск до 40 с).
         kotlinx.coroutines.runBlocking { Graph.rules.setStatus(contacts, contacts, ru.atlas404.androidblock.data.AppStatus.FREE) }
@@ -124,7 +126,7 @@ class S2BlockTest {
             // Пока идёт уборка недавних (FB-17), «Понятно» ждёт её конца — ждём её сами
             Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
             Device.click("Понятно")
-            assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+            assertTrue("запуск ${i + 1}: окно не убралось", Device.waitUntil(5_000) { !BlockOverlay.visible })
             Thread.sleep(1_500)
         }
         Thread.sleep(500)

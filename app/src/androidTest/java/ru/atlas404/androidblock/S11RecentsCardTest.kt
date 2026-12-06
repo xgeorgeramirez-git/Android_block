@@ -66,6 +66,8 @@ class S11RecentsCardTest {
         RecentsTestHook.openRecents = null
         RecentsTestHook.extraPackages = emptySet()
         if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
+        // «Понятно» закрывает окно после уборки (≤ 3 с) — следующий сценарий не должен застать «Закрываю…»
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
         FakeRecentsActivity.current?.finish()
         Device.waitUntil(5_000) { FakeRecentsActivity.current == null }
         Device.ui.pressHome()

@@ -34,6 +34,8 @@ class S8GuardTest {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
         ParentModeRepo.stop(Device.context)
         if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
+        // «Понятно» закрывает окно после уборки (≤ 3 с) — следующий сценарий не должен застать «Закрываю…»
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
         Device.ui.pressHome()
     }
 
@@ -76,7 +78,7 @@ class S8GuardTest {
         Device.metric("FB-16: $events")
         assertTrue("окно пропало до нажатия", BlockOverlay.visible)
         Device.click("Понятно")
-        assertTrue("окно не убралось", Device.waitUntil(3_000) { !BlockOverlay.visible })
+        assertTrue("окно не убралось", Device.waitUntil(5_000) { !BlockOverlay.visible })
         Thread.sleep(1_500)
         // Как со значка: MAIN/LAUNCHER выводит прежнюю задачу Настроек, если она есть
         Device.launchApp("com.android.settings")
