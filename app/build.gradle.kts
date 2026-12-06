@@ -59,6 +59,8 @@ android {
     buildFeatures {
         compose = true
     }
+    // Тест миграции Room (S20) читает схемы из app/schemas
+    sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
     lint {
         abortOnError = true
         warningsAsErrors = false
@@ -80,6 +82,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime)
+    // Анимированные стикеры заказчицы (.tgs = Lottie в gzip) — только из assets, без сети
+    implementation(libs.lottie.compose)
 
     testImplementation(libs.junit)
 
@@ -87,4 +91,5 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.androidx.room.testing)
 }

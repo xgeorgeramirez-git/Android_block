@@ -74,13 +74,18 @@ data class PermState(
     val battery: Boolean,
     val autostartAck: Boolean,
     val recentsAck: Boolean,
+    /** M2 (R1): «Статистика использования» — без неё время не считается (R-10). */
+    val usage: Boolean = true,
 )
 
 fun readPermState(context: Context, autostartAck: Boolean, recentsAck: Boolean): PermState {
     val notif = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    return PermState(A11y.isEnabled(context), ru.atlas404.androidblock.control.AdminReceiver.isActive(context), notif, battery, autostartAck, recentsAck)
+    return PermState(
+        A11y.isEnabled(context), ru.atlas404.androidblock.control.AdminReceiver.isActive(context), notif, battery, autostartAck, recentsAck,
+        usage = ru.atlas404.androidblock.control.UsageSource(context).hasAccess(),
+    )
 }
 
 /**
@@ -149,6 +154,16 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
             OutlinedButton(onClick = { onLeave(); context.safeStart(appDetailsIntent(context)) }) {
                 Text(stringResource(R.string.perm_a11y_details))
             }
+        }
+        PermCard(
+            "Статистика использования",
+            "Нужна, чтобы считать минуты в играх и соцсетях. Настройки → «Доступ к истории использования» (или «Статистика использования») → «Родительский контроль» → включить.",
+            s.usage,
+        ) {
+            Button(onClick = {
+                onLeave()
+                context.safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), appDetailsIntent(context))
+            }) { Text(stringResource(R.string.perm_open)) }
         }
         PermCard(stringResource(R.string.perm_admin_title), stringResource(R.string.perm_admin_body), s.admin) {
             Button(onClick = {

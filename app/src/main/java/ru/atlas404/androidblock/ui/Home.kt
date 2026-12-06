@@ -17,9 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,7 +67,10 @@ import ru.atlas404.androidblock.data.AppStatus
 import ru.atlas404.androidblock.data.PinResult
 
 @Composable
-fun HomeScreen(vm: AppViewModel) {
+fun HomeScreen(vm: AppViewModel) = ru.atlas404.androidblock.ui.parent.AdultTheme { HomeContent(vm) }
+
+@Composable
+private fun HomeContent(vm: AppViewModel) {
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var fixing by remember { mutableStateOf(false) }
@@ -81,10 +86,15 @@ fun HomeScreen(vm: AppViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
+            // M2 (ТЗ 8.0, решение Д): «Приложения», «Группы», «Правила», «Настройки»; «Отчёт» — в M3
+            NavigationBar(containerColor = Color.White) {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0; fixing = false; journal = false },
                     icon = { Icon(Icons.Filled.List, null) }, label = { Text(stringResource(R.string.tab_apps)) })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1; fixing = false; journal = false },
+                    icon = { Icon(Icons.Filled.Star, null) }, label = { Text("Группы") })
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2; fixing = false; journal = false },
+                    icon = { Icon(Icons.Filled.DateRange, null) }, label = { Text("Правила") })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3; fixing = false; journal = false },
                     icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
             }
         },
@@ -112,6 +122,8 @@ fun HomeScreen(vm: AppViewModel) {
                     Button(onClick = { fixing = false }) { Text(stringResource(R.string.wizard_done)) }
                 }
                 tab == 0 -> AppsTab(vm, snackbar)
+                tab == 1 -> ru.atlas404.androidblock.ui.parent.GroupsTab()
+                tab == 2 -> ru.atlas404.androidblock.ui.parent.RulesTab()
                 else -> SettingsTab(vm, onPermissions = { fixing = true }, onJournal = { journal = true })
             }
         }
@@ -123,6 +135,9 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
     val apps by vm.apps.collectAsState()
     val protectedApps by vm.protectedApps.collectAsState()
     val rules by vm.rules.collectAsState(initial = emptyMap())
+    val engine by ru.atlas404.androidblock.control.ControlEngine.state.collectAsState()
+    var newApps by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(rules) { newApps = ru.atlas404.androidblock.control.AutoGroups.newApps() }
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val savedText = stringResource(R.string.apps_saved)
@@ -148,12 +163,15 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
         }
         LazyColumn {
             items(shown, key = { it.packageName }) { app ->
+                val rule = rules[app.packageName]
                 AppRow(
                     app = app,
-                    blocked = rules[app.packageName]?.status == AppStatus.BLOCKED,
+                    status = statusOf(rule, engine.groups),
+                    isNew = app.packageName in newApps,
+                    groups = if (app.place == ru.atlas404.androidblock.domain.AppPlace.WORK) emptyList() else engine.groups.map { it.today.group },
                     isProtected = app.packageName in protectedApps,
-                    onToggle = { on ->
-                        vm.setBlocked(app, on)
+                    onPick = { choice ->
+                        vm.setAppStatus(app, choice)
                         scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(savedText) }
                     },
                 )
@@ -163,10 +181,32 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
     }
 }
 
+/** Выбор статуса (FR-2): Свободно / группа / Запрещено. */
+sealed interface AppChoice {
+    data object Free : AppChoice
+    data object Blocked : AppChoice
+    data class Group(val id: Long) : AppChoice
+}
+
+private fun statusOf(rule: ru.atlas404.androidblock.data.AppRule?, groups: List<ru.atlas404.androidblock.control.GroupNow>): Pair<AppChoice, String> = when {
+    rule?.status == AppStatus.BLOCKED -> AppChoice.Blocked to "Запрещено"
+    rule?.status == AppStatus.GROUP && rule.groupId != null ->
+        AppChoice.Group(rule.groupId) to (groups.firstOrNull { it.today.group.id == rule.groupId }?.today?.group?.name ?: "Свободно")
+    else -> AppChoice.Free to "Свободно"
+}
+
 @Composable
-private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, onToggle: (Boolean) -> Unit) {
+private fun AppRow(
+    app: LaunchableApp,
+    status: Pair<AppChoice, String>,
+    isNew: Boolean,
+    groups: List<ru.atlas404.androidblock.domain.GroupDef>,
+    isProtected: Boolean,
+    onPick: (AppChoice) -> Unit,
+) {
     val context = LocalContext.current
     var icon by remember(app.packageName) { mutableStateOf(iconCache.get(app.packageName)) }
+    var menu by remember { mutableStateOf(false) }
     LaunchedEffect(app.packageName) { icon = loadIcon(context, app.packageName) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -174,7 +214,17 @@ private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, o
     ) {
         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) } ?: Spacer(Modifier.size(40.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(app.label, style = MaterialTheme.typography.bodyLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                if (isNew) {
+                    Text(
+                        "новое",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8A5A00),
+                        modifier = Modifier.padding(start = 8.dp).background(Color(0xFFFFE7AD), androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
             when (app.place) {
                 ru.atlas404.androidblock.domain.AppPlace.WORK ->
                     Text(stringResource(R.string.apps_place_work), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
@@ -186,9 +236,23 @@ private fun AppRow(app: LaunchableApp, blocked: Boolean, isProtected: Boolean, o
         if (isProtected) {
             Text(stringResource(R.string.apps_protected), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Switch(checked = blocked, onCheckedChange = onToggle)
-                Text(stringResource(R.string.apps_blocked), style = MaterialTheme.typography.labelSmall)
+            Box {
+                OutlinedButton(onClick = { menu = true }) {
+                    val c = when (val ch = status.first) {
+                        AppChoice.Blocked -> Color(0xFFC81E1E)
+                        AppChoice.Free -> Color(0xFFB7C0D3)
+                        is AppChoice.Group -> groups.firstOrNull { it.id == ch.id }?.let { ru.atlas404.androidblock.ui.parent.groupColor(it.kind) } ?: Color(0xFFB7C0D3)
+                    }
+                    Box(Modifier.size(10.dp).background(c, androidx.compose.foundation.shape.CircleShape))
+                    Text(" ${status.second} ▾")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Свободно") }, onClick = { menu = false; onPick(AppChoice.Free) })
+                    groups.forEach { g ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(g.name) }, onClick = { menu = false; onPick(AppChoice.Group(g.id)) })
+                    }
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(R.string.apps_blocked)) }, onClick = { menu = false; onPick(AppChoice.Blocked) })
+                }
             }
         }
     }
@@ -245,6 +309,11 @@ private fun ControlStatus() {
         add(stringResource(if (ru.atlas404.androidblock.control.ControlService.running) R.string.status_fgs_ok else R.string.status_fgs_off))
         add(stringResource(if (remember(tick) { ru.atlas404.androidblock.control.AdminReceiver.isActive(context) }) R.string.status_admin_ok else R.string.status_admin_off))
         add(stringResource(if (remember(tick) { ru.atlas404.androidblock.control.A11yHealer.hasRights(context) }) R.string.status_rights_ok else R.string.status_rights_off))
+        // M2 (R-10): без «Статистики использования» время не считается
+        add(
+            if (remember(tick) { ru.atlas404.androidblock.control.UsageSource(context).hasAccess() }) "✓ Учёт времени работает"
+            else "✗ Учёт времени выключен — нужно разрешение «Статистика использования» (кнопка «Проверить разрешения»)",
+        )
     }
     val good = enabled && svc.connected
     Column(
@@ -283,6 +352,7 @@ private fun SettingsTab(vm: AppViewModel, onPermissions: () -> Unit, onJournal: 
             )
         } else {
             ControlStatus()
+            ru.atlas404.androidblock.ui.parent.ChildSettingsCard()
             if (done) Text(stringResource(R.string.settings_pin_changed), color = Color(0xFF2E7D32))
             OutlinedButton(onClick = { changing = true; done = false }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_change_pin))

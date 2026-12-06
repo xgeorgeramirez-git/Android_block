@@ -27,6 +27,8 @@ sealed interface Screen {
     data object Pin : Screen
     data object Recovery : Screen
     data object Home : Screen
+    /** M2 (FR-13): «Моё время» — экран ребёнка без PIN, программа открывается на нём. */
+    data object Child : Screen
 }
 
 /** Шаги мастера (FR-1). Номер шага хранится — мастер можно прервать и продолжить. */
@@ -65,7 +67,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Graph.init(app)
         viewModelScope.launch {
             if (security.isSetUp()) {
-                _screen.value = Screen.Pin
+                _screen.value = if (parentUnlockPending) Screen.Pin else Screen.Child
             } else {
                 val saved = security.wizardStep()
                 _wizardStep.value = if (saved >= WizardStep.PERMISSIONS) WizardStep.PERMISSIONS else WizardStep.WELCOME
@@ -82,7 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (раньше окно лишь сбрасывалось, и экран оставался открытым — ревью 0.1.10, P1)
         val s = _screen.value
         if (keepSessionUntil != 0L && SystemClock.elapsedRealtime() > keepSessionUntil && (s == Screen.Home || s == Screen.Recovery)) {
-            _screen.value = Screen.Pin
+            _screen.value = Screen.Child
         }
         keepSessionUntil = 0
         leavingToExternal = false
@@ -112,7 +114,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun requestParentUnlock() {
         parentUnlockPending = true
-        if (_screen.value == Screen.Home) {
+        if (_screen.value == Screen.Home || _screen.value == Screen.Child) {
             _screen.value = Screen.Pin
         }
     }
@@ -124,12 +126,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onBackground() {
         val s = _screen.value
         if ((s == Screen.Home || s == Screen.Recovery) && SystemClock.elapsedRealtime() > keepSessionUntil) {
-            _screen.value = Screen.Pin
+            _screen.value = Screen.Child
         }
     }
 
+    /** «Выйти» у родителя — снова «Моё время». */
     fun lock() {
+        _screen.value = Screen.Child
+    }
+
+    /** «Настройки (родитель)» на «Моём времени» — ввод PIN. */
+    fun toParent() {
         _screen.value = Screen.Pin
+    }
+
+    /** «Назад» с ввода PIN — снова «Моё время». */
+    fun toChild() {
+        _screen.value = Screen.Child
     }
 
     // ---------- Мастер ----------
@@ -232,6 +245,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _protected.value = prot
             _apps.value = list
+        }
+    }
+
+    /** FR-2: Свободно / группа / Запрещено; отметка «новое» снимается (R12). */
+    fun setAppStatus(app: LaunchableApp, choice: AppChoice) {
+        if (app.packageName in _protected.value) return
+        viewModelScope.launch {
+            when (choice) {
+                AppChoice.Free -> Graph.rules.setStatus(app.packageName, app.label, AppStatus.FREE)
+                AppChoice.Blocked -> Graph.rules.setStatus(app.packageName, app.label, AppStatus.BLOCKED)
+                is AppChoice.Group -> {
+                    val name = Graph.groups.all().firstOrNull { it.def.id == choice.id }?.def?.name ?: ""
+                    Graph.rules.setGroup(app.packageName, app.label, choice.id, name)
+                }
+            }
+            ru.atlas404.androidblock.control.AutoGroups.clearNew(app.packageName)
+            ru.atlas404.androidblock.control.ControlEngine.poke()
         }
     }
 

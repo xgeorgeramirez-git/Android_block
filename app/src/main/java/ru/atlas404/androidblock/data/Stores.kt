@@ -33,6 +33,14 @@ class RuleStore(private val dao: RuleDao, private val log: EventLog) {
         dao.upsert(AppRule(packageName, label, status))
         log.add(EventType.RULE_CHANGED, "$label: $status")
     }
+
+    /** Приложение в группу (статус GROUP). auto — автораспределение по категории (R12), без записи «изменено мамой». */
+    suspend fun setGroup(packageName: String, label: String, groupId: Long, groupName: String, auto: Boolean = false) {
+        dao.upsert(AppRule(packageName, label, AppStatus.GROUP, groupId))
+        log.add(EventType.RULE_CHANGED, "$label: ${if (auto) "сама в" else "в группу"} «$groupName»")
+    }
+
+    suspend fun all(): List<AppRule> = dao.all()
 }
 
 /** Результат попытки PIN. */

@@ -25,6 +25,7 @@ class S5S6Test {
         Device.enableA11y(false)
         assertTrue("служба не отключилась", Device.waitUntil(10_000) { !BlockAccessibilityService.connected })
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         Device.enterPinUntilInside(TestState.PIN)
         assertTrue("нет плашки: ${Device.describeScreen()}", Device.waitText("Контроль не работает"))
@@ -48,6 +49,7 @@ class S5S6Test {
     @Test
     fun pinLockoutSurvivesRestart() {
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         repeat(5) { i ->
             assertTrue("попытка ${i + 1}: поле недоступно: ${Device.describeScreen()}", Device.waitUntil(30_000) {
@@ -70,6 +72,7 @@ class S5S6Test {
         val remaining = runBlocking { fresh.remainingLockMs() }
         assertTrue("блокировка не сохранилась: $remaining", remaining in 1..60_000)
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("после повторного открытия нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток", 15_000))
         Device.screenshot("s06-lockout")
     }

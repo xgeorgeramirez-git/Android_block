@@ -12,9 +12,10 @@ import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/** Статус приложения (ТЗ §2). GROUP появится в M2. */
+/** Статус приложения (ТЗ §2): свободно, в группе (groupId), запрещено. */
 object AppStatus {
     const val FREE = "FREE"
+    const val GROUP = "GROUP"
     const val BLOCKED = "BLOCKED"
 }
 
@@ -67,6 +68,15 @@ object EventType {
     const val HEARTBEAT = "HEARTBEAT"
     const val VENDOR = "VENDOR"
     const val HEAL = "HEAL"
+    /** M2: бонус (R9), копилка (R16), запретные часы сняты (R17), перерыв (R18), сообщение (FR-17), перевод часов (R6), учёт. */
+    const val BONUS = "BONUS"
+    const val PIGGY = "PIGGY"
+    const val NIGHT = "NIGHT"
+    const val BREAK = "BREAK"
+    const val MESSAGE = "MESSAGE"
+    const val CLOCK = "CLOCK"
+    const val USAGE = "USAGE"
+    const val LIMIT = "LIMIT"
     /** FB-17: уборка карточки из недавних (результат). */
     const val RECENTS = "RECENTS"
     /** Сколько длилась проверка PIN / кода восстановления (мс). */
@@ -83,6 +93,13 @@ interface RuleDao {
 
     @Upsert
     suspend fun upsert(rule: AppRule)
+
+    @Query("SELECT * FROM app_rule")
+    suspend fun all(): List<AppRule>
+
+    /** Группа удалена — её приложения становятся свободными. */
+    @Query("UPDATE app_rule SET status = 'FREE', groupId = NULL WHERE groupId = :groupId")
+    suspend fun freeGroup(groupId: Long)
 }
 
 @Dao
@@ -115,14 +132,27 @@ interface EventDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [AppRule::class, Setting::class, EventEntry::class], version = 1, exportSchema = true)
+@Database(
+    entities = [
+        AppRule::class, Setting::class, EventEntry::class,
+        GroupEntity::class, GroupLimit::class, BonusEntity::class, PiggyEntity::class, NightEntity::class,
+        DayState::class, UsageDay::class, ParentMessage::class,
+    ],
+    version = 2,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun rules(): RuleDao
     abstract fun settings(): SettingDao
     abstract fun events(): EventDao
+    abstract fun groups(): GroupDao
+    abstract fun time(): TimeDao
+    abstract fun messages(): MessageDao
 
     companion object {
+        const val NAME = "android_block.db"
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "android_block.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME).addMigrations(MIGRATION_1_2).build()
     }
 }

@@ -64,7 +64,9 @@ class BlockAccessibilityService : AccessibilityService() {
             // (не дольше CLOSING_MAX_MS), затем окно закрывается
             onClosing = { done -> finishAfterCleanup(done) },
             beforePin = { interruptCleanup() },
+            limit = limitHandler,
         )
+        plaques = Plaques(this)
         recents = RecentsCleaner(this, overlay)
         setupDone = runCatching { kotlinx.coroutines.runBlocking { Graph.security.isSetUp() } }.getOrDefault(false)
         scope.launch { Graph.security.observeSetUp().collect { setupDone = it } }
@@ -84,6 +86,82 @@ class BlockAccessibilityService : AccessibilityService() {
         connectedAt = System.currentTimeMillis()
         ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_CONNECTED, "служба контроля подключена")
         startPolling()
+        // M2: двигатель времени (лимиты, запретные часы, перерыв, предупреждения, сообщение)
+        ControlEngine.start(this)
+        ControlEngine.refreshSystem()
+        scope.launch { ControlEngine.events.collect { onEngine(it) } }
+    }
+
+    private lateinit var plaques: Plaques
+
+    /** События двигателя: закрыть приложение на экране, плашки FR-14, сообщение FR-17. */
+    private fun onEngine(e: EngineEvent) {
+        if (ParentModeRepo.isActive(this)) return
+        when (e) {
+            is EngineEvent.BlockNow -> {
+                if (overlay.isShown || SystemClock.elapsedRealtime() < quietUntil) return
+                if (activeAppPackage() != e.pkg) return
+                val n = need(e.pkg)
+                if (n !is Need.None) {
+                    plaques.hidePlaque()
+                    block(e.pkg, info = (n as? Need.Limit)?.info)
+                }
+            }
+            is EngineEvent.LastMinute -> {
+                if (overlay.isShown) return
+                val gid = activeAppPackage()?.let { ControlEngine.state.value.pkgToGroup[it] }
+                plaques.lastMinute(e.warning.kind, e.groupName, e.warning.secondsLeft, e.piggyHelps, gid)
+            }
+            is EngineEvent.Added -> plaques.added(e.text)
+            is EngineEvent.Message -> {
+                if (plaques.messageShown) return
+                val active = activeAppPackage()
+                // Родитель пишет сообщение в программе — показываем, когда он из неё уйдёт
+                if (active == packageName) return
+                if (active != null && active in snapshot().comms && hasActiveAppWindow(active)) return
+                scope.launch { Graph.messages.markShown(e.message) }
+                plaques.showMessage(e.message) { m -> scope.launch { Graph.messages.ack(m) } }
+            }
+        }
+    }
+
+    private sealed interface Need {
+        data object None : Need
+        data object Forbidden : Need
+        data class Limit(val info: BlockInfo) : Need
+    }
+
+    /** Запрещено (R7, как в M1) или ограничение по времени (R2/R3/R17/R18) — вердикт двигателя (R-5). */
+    private fun need(pkg: String): Need {
+        if (BlockDecision.decide(pkg, blocked, snapshot().protected) is Decision.Block) return Need.Forbidden
+        val v = ControlEngine.verdict(pkg)
+        if (v.allowed) return Need.None
+        if (v.main == ru.atlas404.androidblock.domain.Reason.FORBIDDEN) return Need.Forbidden
+        return ControlEngine.blockInfo(pkg, v)?.let { Need.Limit(it) } ?: Need.None
+    }
+
+    /** Действия окна по времени (FR-15): PIN родителя, бонус, копилка, снять запрет, закончить перерыв. */
+    private val limitHandler = object : LimitHandler {
+        override suspend fun checkPin(pin: String) = Graph.security.checkPin(pin)
+        override suspend fun addTime(info: BlockInfo, minutes: Int) {
+            info.groupId?.let { ControlEngine.addBonus(it, minutes) }
+        }
+        override suspend fun takePiggy(info: BlockInfo, minutes: Int) {
+            info.groupId?.let { ControlEngine.takePiggy(it, minutes) }
+        }
+        override suspend fun waiveNight() = ControlEngine.waiveNight()
+        override suspend fun parentModeOn() = ParentModeRepo.start(this@BlockAccessibilityService, "окно блокировки: PIN родителя")
+        override suspend fun endBreak() = ControlEngine.endBreak()
+        override fun reopen(info: BlockInfo) {
+            // Время добавлено / ограничение снято — приложение открывается снова, как с рабочего стола
+            quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
+            runCatching {
+                packageManager.getLaunchIntentForPackage(info.pkg)?.let {
+                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+        override fun breakOver() = ControlEngine.poke()
     }
 
     /**
@@ -108,9 +186,12 @@ class BlockAccessibilityService : AccessibilityService() {
                     continue
                 }
                 if (!overlay.isShown && checkGuard(pkg, null, settle = false)) continue
-                if (BlockDecision.decide(pkg, blocked, snapshot().protected) is Decision.Block && !overlay.isShown) {
-                    ru.atlas404.androidblock.DebugLog.i("опрос нашёл запрещённое: $pkg")
-                    block(pkg)
+                if (!overlay.isShown) {
+                    val n = need(pkg)
+                    if (n !is Need.None) {
+                        ru.atlas404.androidblock.DebugLog.i("опрос нашёл закрытое: $pkg $n")
+                        block(pkg, info = (n as? Need.Limit)?.info)
+                    }
                 }
             }
         }
@@ -179,7 +260,8 @@ class BlockAccessibilityService : AccessibilityService() {
                 "событие $pkg: $decision, защищён=${pkg in snap.protected}, связь=${pkg in snap.comms}, окно=${overlay.isShown}, остановка=$stopTarget",
             )
         }
-        if (decision is Decision.Block) block(pkg, newLaunch = true)
+        val n = if (decision is Decision.Block) Need.Forbidden else need(pkg)
+        if (n !is Need.None) block(pkg, newLaunch = true, info = (n as? Need.Limit)?.info)
     }
 
     /** Плавающие окна, разделённый экран, «картинка в картинке»: проверяем все окна приложений. */
@@ -466,7 +548,8 @@ class BlockAccessibilityService : AccessibilityService() {
             if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             val root = runCatching { w.root }.getOrNull() ?: continue
             val pkg = root.packageName?.toString() ?: continue
-            if (BlockDecision.decide(pkg, blocked, snap.protected) !is Decision.Block) continue
+            val n = need(pkg)
+            if (n is Need.None) continue
             if (w.isInPictureInPictureMode) {
                 // «Домой» не закрывает PiP — закрываем само окно
                 if (root.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id)) {
@@ -474,7 +557,7 @@ class BlockAccessibilityService : AccessibilityService() {
                     continue
                 }
             }
-            block(pkg)
+            block(pkg, info = (n as? Need.Limit)?.info)
             return
         }
     }
@@ -486,7 +569,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * прежнюю проверку застревания: иначе она увидит окно НОВОГО запуска и примет его за застрявшее,
      * и частые запуски снова включат паузу (найдено S2 rapidRelaunchesAreAllBlocked).
      */
-    private fun block(pkg: String, newLaunch: Boolean = false) {
+    private fun block(pkg: String, newLaunch: Boolean = false, info: BlockInfo? = null) {
         val now = SystemClock.elapsedRealtime()
         ru.atlas404.androidblock.DebugLog.i("block $pkg newLaunch=$newLaunch пауза=${guard(pkg).isPaused(now)}")
         if (guard(pkg).isPaused(now)) {
@@ -501,9 +584,9 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         performGlobalAction(GLOBAL_ACTION_HOME)
-        overlay.show(SystemPackages.label(this, pkg))
+        if (info != null) overlay.showLimit(info) else overlay.show(SystemPackages.label(this, pkg))
         lastBlockAt = now
-        ru.atlas404.androidblock.Diagnostics.log(EventType.BLOCK, "$pkg${if (newLaunch) "" else " (проверка экрана)"}")
+        ru.atlas404.androidblock.Diagnostics.log(EventType.BLOCK, "$pkg${if (newLaunch) "" else " (проверка экрана)"}${info?.let { " — ${it.kind}: ${it.title}" } ?: ""}")
         afterBlock(pkg)
         if (newLaunch) stuckCheck?.cancel()
         // Через 1,5 с окно приложения должно уйти; если осталось — это «застревание» (AB-10)
@@ -708,9 +791,13 @@ class BlockAccessibilityService : AccessibilityService() {
         connected = false
         ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_UNBIND, "служба контроля отключена системой")
         if (::overlay.isInitialized) overlay.hide()
+        if (::plaques.isInitialized) { plaques.hidePlaque(); plaques.hideMessage() }
         if (ControlTransition.of(Watchdog.previous(this), false) == Transition.TURNED_OFF) {
-            // Основная область сейчас будет отменена; запись короткая, процесс ещё жив
-            CoroutineScope(Dispatchers.IO).launch { Graph.events.add(EventType.CONTROL_OFF) }
+            // B-6: запись «контроль выключен» — сразу и с ожиданием (не дольше 1,5 с): процесс может умереть
+            // сразу после отключения, и запись во «временной» корутине терялась
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(1_500) { runCatching { Graph.events.add(EventType.CONTROL_OFF) } }
+            }
         }
         Watchdog.rememberState(this, enabled = false)
         Notifications.showControlOff(this)
@@ -726,7 +813,8 @@ class BlockAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         connected = false
         cleanupActive = false
-        if (::overlay.isInitialized) overlay.hide()
+        if (::overlay.isInitialized) overlay.destroy()
+        if (::plaques.isInitialized) plaques.destroy()
         scope.cancel()
         super.onDestroy()
     }

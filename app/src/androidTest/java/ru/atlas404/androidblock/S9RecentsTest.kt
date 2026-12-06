@@ -48,6 +48,7 @@ class S9RecentsTest {
     fun leavingRemovesOwnTask() {
         Device.enableA11y(true)
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         Device.enterPinUntilInside(TestState.PIN)
         assertTrue("у открытой программы нет задачи", ownTasks().isNotEmpty())
@@ -68,12 +69,14 @@ class S9RecentsTest {
     fun systemScreenFromAppIsSeparateTask() {
         Device.enableA11y(false) // карточка «Контроль приложений» с кнопкой «Открыть настройки»
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         Device.enterPinUntilInside(TestState.PIN)
         // Предусловие: программа на экране (после выключения спецвозможности система иногда уводит на рабочий стол)
         if (!Device.waitText("Исправить", 3_000)) {
             Device.metric("S9: программа ушла с экрана до «Исправить»: ${Device.describeScreen()} — открываю снова")
             Device.launchOwnApp()
+            Device.toParentPin()
             if (Device.waitText("Введите PIN", 5_000)) Device.enterPinUntilInside(TestState.PIN)
         }
         Device.click("Исправить")

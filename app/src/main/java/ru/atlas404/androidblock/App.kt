@@ -20,6 +20,14 @@ object Graph {
         private set
     lateinit var security: SecurityStore
         private set
+    lateinit var groups: ru.atlas404.androidblock.data.GroupStore
+        private set
+    lateinit var m2: ru.atlas404.androidblock.data.M2Settings
+        private set
+    lateinit var time: ru.atlas404.androidblock.data.TimeStore
+        private set
+    lateinit var messages: ru.atlas404.androidblock.data.MessageStore
+        private set
 
     @Synchronized
     fun init(context: Context) {
@@ -28,6 +36,10 @@ object Graph {
         events = EventLog(db.events())
         rules = RuleStore(db.rules(), events)
         security = SecurityStore(db.settings(), events)
+        groups = ru.atlas404.androidblock.data.GroupStore(db, events)
+        m2 = ru.atlas404.androidblock.data.M2Settings(db.settings())
+        time = ru.atlas404.androidblock.data.TimeStore(db, events)
+        messages = ru.atlas404.androidblock.data.MessageStore(db.messages(), events)
         initialized = true
     }
 }
@@ -44,6 +56,11 @@ class App : Application() {
         // R15: процесс запустился (загрузка, открытие, сторож) — проверить, что контроль включён и подключён
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             ru.atlas404.androidblock.control.A11yHealer.heal(this@App, "запуск программы")
+        }
+        // M2: двигатель времени (учёт, полночь, копилка) и разовое распределение приложений по группам (R12)
+        ru.atlas404.androidblock.control.ControlEngine.start(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            runCatching { ru.atlas404.androidblock.control.AutoGroups.firstRun(this@App) }
         }
     }
 }

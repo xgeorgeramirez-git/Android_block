@@ -41,6 +41,7 @@ class S10AutostartTest {
     @Test
     fun meizuWithoutAutostartLeadsToBackgroundSettings() {
         Device.launchOwnApp()
+        Device.toParentPin()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         Device.enterPinUntilInside(TestState.PIN)
         Device.click("Настройки")

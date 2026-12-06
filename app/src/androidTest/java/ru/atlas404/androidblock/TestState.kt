@@ -17,6 +17,7 @@ object TestState {
         clean()
         Graph.security.saveSecrets(PIN, RecoveryCode.normalize(CODE)!!)
         Graph.security.markSetUpDone()
+        Graph.groups.ensureDefaults()
     }
 
     fun block(pkg: String) = runBlocking {

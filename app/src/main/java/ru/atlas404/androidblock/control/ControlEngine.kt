@@ -1,0 +1,606 @@
+package ru.atlas404.androidblock.control
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import ru.atlas404.androidblock.Graph
+import ru.atlas404.androidblock.data.AppStatus
+import ru.atlas404.androidblock.data.EventType
+import ru.atlas404.androidblock.data.M2Settings
+import ru.atlas404.androidblock.data.TimeStore
+import ru.atlas404.androidblock.data.nowPoint
+import ru.atlas404.androidblock.domain.BreakConfig
+import ru.atlas404.androidblock.domain.BreakPlan
+import ru.atlas404.androidblock.domain.Budget
+import ru.atlas404.androidblock.domain.ClockAnchor
+import ru.atlas404.androidblock.domain.DayCalendar
+import ru.atlas404.androidblock.domain.FoldState
+import ru.atlas404.androidblock.domain.GroupDef
+import ru.atlas404.androidblock.domain.GroupToday
+import ru.atlas404.androidblock.domain.Interval
+import ru.atlas404.androidblock.domain.Ledger
+import ru.atlas404.androidblock.domain.Mascot
+import ru.atlas404.androidblock.domain.NightHours
+import ru.atlas404.androidblock.domain.NightInterval
+import ru.atlas404.androidblock.domain.Piggy
+import ru.atlas404.androidblock.domain.PiggyDay
+import ru.atlas404.androidblock.domain.Reason
+import ru.atlas404.androidblock.domain.TimeLedger
+import ru.atlas404.androidblock.domain.TimeText
+import ru.atlas404.androidblock.domain.TrustedClock
+import ru.atlas404.androidblock.domain.UsageFold
+import ru.atlas404.androidblock.domain.Verdict
+import ru.atlas404.androidblock.domain.VerdictInput
+import ru.atlas404.androidblock.domain.Verdicts
+import ru.atlas404.androidblock.domain.WarnKind
+import ru.atlas404.androidblock.domain.Warning
+import ru.atlas404.androidblock.domain.Warnings
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** Группа сегодня + её лимиты по дням недели (для «Моих правил» и родителя). */
+data class GroupNow(val today: GroupToday, val weekLimits: List<Int>, val apps: List<String>)
+
+/** Состояние дня для экранов и окон (FR-13). */
+data class TodayState(
+    val ready: Boolean = false,
+    val accountingOn: Boolean = true,
+    val day: String = "",
+    val date: LocalDate = LocalDate.now(),
+    val weekday: Int = 1,
+    val groups: List<GroupNow> = emptyList(),
+    val pkgToGroup: Map<String, Long> = emptyMap(),
+    val piggy: Int = 0,
+    val piggyPerTen: Int = 5,
+    val night: List<NightInterval> = emptyList(),
+    val nightUntil: LocalDateTime? = null,
+    val nightWaived: Boolean = false,
+    val breakCfg: BreakConfig = BreakConfig(),
+    val breakMessage: String = M2Settings.DEFAULT_BREAK_MSG,
+    val breakUntilMs: Long? = null,
+    val secondsToBreak: Long? = null,
+    val childName: String = "",
+    val mascot: String = "093",
+    val foreground: String? = null,
+    val parentBonusToday: Map<Long, Int> = emptyMap(),
+) {
+    fun group(id: Long?): GroupNow? = groups.firstOrNull { it.today.group.id == id }
+}
+
+/** Событие для окон поверх: плашка за 1 минуту, «Добавлено N минут», закрыть приложение на экране. */
+sealed interface EngineEvent {
+    data class LastMinute(val warning: Warning, val groupName: String?, val piggyHelps: Boolean) : EngineEvent
+    data class Added(val text: String) : EngineEvent
+    data class BlockNow(val pkg: String) : EngineEvent
+    data class Message(val message: ru.atlas404.androidblock.data.ParentMessage) : EngineEvent
+}
+
+/**
+ * Двигатель M2 (план M2, R-1…R-15): учёт времени по «Статистике использования», надёжные часы, полночь,
+ * копилка, запретные часы, перерыв, предупреждения. Один на процесс; пересчёт раз в 5 с при включённом
+ * экране и точно к ближайшему событию; без точных будильников (R-15).
+ */
+object ControlEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val lock = Mutex()
+    private var started = false
+    private var loop: Job? = null
+    private lateinit var app: Context
+    private lateinit var usage: UsageSource
+
+    private val _state = MutableStateFlow(TodayState())
+    val state: StateFlow<TodayState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val events: SharedFlow<EngineEvent> = _events.asSharedFlow()
+
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    // ---- учёт дня (в памяти; восстанавливается из usage_day после перезапуска)
+    private var anchor: ClockAnchor? = null
+    private var anchorSavedAt = 0L
+    private var currentDay: String? = null
+    private var fold: FoldState? = null
+    private var foldBuiltAt = 0L
+    private var ledger = Ledger()
+    private var ledgerFromSaved = false
+    private var usageSavedAt = 0L
+    private val fired = HashSet<String>()
+    private val overlayIntervals = ArrayList<LongRange>()
+    private var overlayStart: Long? = null
+    private var accountingWarned = false
+    private var blocked: Set<String> = emptySet()
+    private var rules: Map<String, ru.atlas404.androidblock.data.AppRule> = emptyMap()
+    @Volatile private var protectedPkgs: Set<String> = emptySet()
+    @Volatile private var ignorePkgs: Set<String> = emptySet()
+
+    /** Тест-крючки (только debug: src/debug/…/Hooks.kt; в выпускной сборке не задаются). */
+    @Volatile var nowOverride: (() -> Long)? = null
+    @Volatile var usageOverride: (() -> Map<String, Long>)? = null
+    @Volatile var intervalsOverride: (() -> List<Interval>)? = null
+
+    fun start(context: Context) {
+        synchronized(this) {
+            if (started) return
+            started = true
+            app = context.applicationContext
+            usage = UsageSource(app)
+        }
+        refreshSystem()
+        scope.launch { Graph.rules.observeAll().collect { m -> rules = m; blocked = m.values.filter { it.status == AppStatus.BLOCKED }.map { it.packageName }.toSet(); poke() } }
+        scope.launch { Graph.groups.observe().collect { poke() } }
+        registerReceivers()
+        loop = scope.launch {
+            Graph.groups.ensureDefaults()
+            while (true) {
+                val next = runCatching { lock.withLock { tick() } }.onFailure {
+                    ru.atlas404.androidblock.DebugLog.i("двигатель: сбой пересчёта $it")
+                }.getOrDefault(5_000L)
+                withTimeoutOrNull(next) { wake.receive() }
+            }
+        }
+    }
+
+    /** Пересчитать сейчас (изменились правила, добавлено время, событие экрана). */
+    fun poke() {
+        wake.trySend(Unit)
+    }
+
+    /** Пересчитать и дождаться результата (после бонуса — до того, как приложение откроется снова). */
+    suspend fun recompute() {
+        if (!started) return
+        runCatching { lock.withLock { tick() } }
+    }
+
+    fun refreshSystem() {
+        if (!::app.isInitialized) return
+        val snap = SystemPackages.snapshot(app)
+        protectedPkgs = snap.protected
+        ignorePkgs = snap.launchers + app.packageName + "com.android.systemui"
+    }
+
+    private fun registerReceivers() {
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.action) {
+                    Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_DATE_CHANGED -> fold = null
+                    Intent.ACTION_PACKAGE_ADDED -> {
+                        val pkg = i.data?.schemeSpecificPart
+                        if (pkg != null && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                            scope.launch { AutoGroups.onInstalled(app, pkg) }
+                        }
+                        refreshSystem()
+                    }
+                }
+                poke()
+            }
+        }
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+        }
+        runCatching { androidx.core.content.ContextCompat.registerReceiver(app, r, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED) }
+        val pf = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
+        runCatching { androidx.core.content.ContextCompat.registerReceiver(app, r, pf, androidx.core.content.ContextCompat.RECEIVER_EXPORTED) }
+    }
+
+    /** Окно блокировки на экране: его время не идёт в учёт (R-1а). */
+    fun overlayShown(on: Boolean) {
+        val now = wallNow()
+        synchronized(overlayIntervals) {
+            if (on && overlayStart == null) overlayStart = now
+            if (!on) overlayStart?.let { overlayIntervals += it..now; overlayStart = null }
+        }
+    }
+
+    private fun wallNow(): Long = nowOverride?.invoke() ?: System.currentTimeMillis()
+
+    /** Один пересчёт; возвращает, через сколько мс следующий. */
+    private suspend fun tick(): Long {
+        val zone = ZoneId.systemDefault()
+        val wall = wallNow()
+        val elapsed = SystemClock.elapsedRealtime()
+        val m2 = Graph.m2
+        val ts = Graph.time
+
+        // R6: надёжные часы
+        if (anchor == null) anchor = decodeAnchor(m2.get(M2Settings.CLOCK_ANCHOR))
+        val step = if (nowOverride != null) {
+            ru.atlas404.androidblock.domain.ClockStep(wall, ClockAnchor(wall, elapsed, wall), false)
+        } else {
+            TrustedClock.advance(anchor, ru.atlas404.androidblock.domain.Now(wall, elapsed))
+        }
+        anchor = step.anchor
+        if (step.changed || elapsed - anchorSavedAt > 30_000) {
+            anchorSavedAt = elapsed
+            m2.put(M2Settings.CLOCK_ANCHOR, encodeAnchor(step.anchor))
+        }
+        val trusted = step.trustedMs
+        val day = DayCalendar.dayKey(trusted, zone)
+        if (step.changed) {
+            fold = null
+            Graph.events.add(EventType.CLOCK, "изменено время на телефоне: часы ${Instant.ofEpochMilli(wall).atZone(zone).toLocalDateTime()}, надёжное ${Instant.ofEpochMilli(trusted).atZone(zone).toLocalDateTime()}")
+            ts.saveDayState(ts.dayState(day).copy(clockChanged = true))
+        }
+
+        // R5: новый день
+        if (day != currentDay) {
+            onNewDay(day)
+        }
+
+        // R1: учёт
+        val access = usage.hasAccess() || usageOverride != null
+        val screenOn = usage.screenOn()
+        val drift = wall - trusted
+        val dayStart = DayCalendar.dayStartMs(trusted, zone)
+        val fromWall = DayCalendar.floorWallMs(dayStart, drift)
+        var intervals: List<Interval> = emptyList()
+        if (access && usageOverride == null) {
+            var f = fold
+            if (f == null || f.fromMs != fromWall || elapsed - foldBuiltAt > 10 * 60_000L) {
+                f = UsageFold.start(fromWall)
+                foldBuiltAt = elapsed
+            }
+            val from = if (f.cursorTs == Long.MIN_VALUE) fromWall else f.cursorTs
+            f = UsageFold.feed(f, usage.events(from, wall + 1_000), ignorePkgs)
+            fold = f
+            val exclude = synchronized(overlayIntervals) { overlayIntervals.toList() + listOfNotNull(overlayStart?.let { it..wall }) }
+            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(f, wall, screenOn, exclude)
+            val fresh = UsageFold.secondsByPackage(intervals)
+            ledger = if (!ledgerFromSaved) {
+                ledgerFromSaved = true
+                val saved = ts.usage(day)
+                Ledger(lastFoldSec = fresh, usedSec = (saved.keys + fresh.keys).associateWith { maxOf(saved[it] ?: 0L, fresh[it] ?: 0L) })
+            } else {
+                TimeLedger.apply(ledger, fresh)
+            }
+        } else if (usageOverride != null) {
+            ledger = Ledger(usedSec = usageOverride!!.invoke())
+            intervals = intervalsOverride?.invoke() ?: emptyList()
+        }
+        if (!access && !accountingWarned) {
+            accountingWarned = true
+            Graph.events.add(EventType.USAGE, "учёт времени выключен: нет разрешения «Статистика использования»")
+            ts.saveDayState(ts.dayState(day).copy(accountingOk = false))
+        }
+        if (access) accountingWarned = false
+        if (elapsed - usageSavedAt > 30_000 && ledger.usedSec.isNotEmpty()) {
+            usageSavedAt = elapsed
+            ts.saveUsage(day, ledger.usedSec)
+        }
+
+        // Группы (R1–R3, R9)
+        val weekday = DayCalendar.weekday(trusted, zone)
+        val groupsAll = Graph.groups.all()
+        val pkgToGroup = rules.values.filter { it.status == AppStatus.GROUP && it.groupId != null }.associate { it.packageName to it.groupId!! }
+        val usedByGroup = Budget.usedByGroup(ledger.usedSec, pkgToGroup)
+        val bonuses = ts.bonuses(day)
+        val groups = groupsAll.map { g ->
+            val id = g.def.id
+            val today = GroupToday(
+                group = g.def,
+                limitMin = g.limitOn(weekday),
+                parentBonusMin = bonuses.filter { it.groupId == id && !it.fromPiggy }.sumOf { it.minutes },
+                piggyMin = bonuses.filter { it.groupId == id && it.fromPiggy }.sumOf { it.minutes },
+                usedSec = usedByGroup[id] ?: 0L,
+            )
+            GroupNow(today, g.limits, pkgToGroup.filterValues { it == id }.keys.mapNotNull { rules[it]?.label }.sorted())
+        }
+
+        // R17: запретные часы (по надёжным часам)
+        val nowLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(trusted), zone)
+        val st = ts.dayState(day)
+        val night = ts.night()
+        val waived = if (st.nightWaived) setOf(nowLocal.toLocalDate()) else emptySet()
+        val nightUntil = NightHours.activeUntil(night, nowLocal, waived)
+        val nightNext = if (nightUntil == null) NightHours.nextStart(night, nowLocal, waived) else null
+
+        // R18: перерыв (интервалы приложений ограничиваемых групп)
+        val cfg = m2.breakConfig()
+        val restrictedPkgs = pkgToGroup.filter { (_, gid) -> groupsAll.firstOrNull { it.def.id == gid }?.def?.restricted == true }.keys
+        val playIntervals = intervals.filter { it.pkg in restrictedPkgs }
+        val endedEarly = st.breakEndedEarly.split(',').mapNotNull { it.toLongOrNull() }
+        val br = BreakPlan.compute(playIntervals, fromWall, wall, cfg, endedEarly)
+        val breakUntil = br.activeUntilMs?.takeIf { it > wall }
+
+        val fg = if (screenOn) fold?.currentPkg else null
+        val fgGroup = fg?.let { pkgToGroup[it] }?.let { gid -> groups.firstOrNull { it.today.group.id == gid }?.today }
+        val secToBreak = if (cfg.enabled && breakUntil == null) BreakPlan.secondsToBreak(br, cfg) else null
+
+        val piggy = ts.piggyBalance()
+        val state = TodayState(
+            ready = true,
+            accountingOn = access,
+            day = day,
+            date = nowLocal.toLocalDate(),
+            weekday = weekday,
+            groups = groups,
+            pkgToGroup = pkgToGroup,
+            piggy = piggy,
+            piggyPerTen = m2.piggyPerTen(),
+            night = night,
+            nightUntil = nightUntil,
+            nightWaived = st.nightWaived,
+            breakCfg = cfg,
+            breakMessage = m2.breakMessage(),
+            breakUntilMs = breakUntil,
+            secondsToBreak = secToBreak,
+            childName = m2.childName(),
+            mascot = Mascot.of(groups.map { it.today }, nightUntil != null),
+            foreground = fg,
+            parentBonusToday = groups.associate { it.today.group.id to it.today.parentBonusMin },
+        )
+        _state.value = state
+
+        // FR-14: предупреждения — только когда приложение группы на экране (R-4)
+        val toNight = nightNext?.let { java.time.Duration.between(nowLocal, it).seconds }
+        if (fgGroup != null && screenOn) {
+            val nightSoon = if (toNight != null && nightNext != null) {
+                ru.atlas404.androidblock.domain.Upcoming(toNight, nightNext.atZone(zone).toEpochSecond().div(60).toString())
+            } else null
+            val breakSoon = if (fgGroup.group.restricted && secToBreak != null) ru.atlas404.androidblock.domain.Upcoming(secToBreak, (br.count + 1).toString()) else null
+            val due = Warnings.due(fgGroup, nightSoon, breakSoon, m2.warnFirst(), fired, day)
+            for (w in due) {
+                fired += w.key
+                fired += w.alsoMark
+                warn(w, fgGroup, state)
+            }
+        }
+
+        // FR-17: непрочитанное сообщение от родителя — когда экран включён и разблокирован (R-15)
+        if (screenOn) Graph.messages.pending()?.let { _events.tryEmit(EngineEvent.Message(it)) }
+
+        // Закрыть приложение на экране, если время вышло / начались запретные часы / перерыв
+        if (fg != null) {
+            val v = verdict(fg)
+            if (!v.allowed) _events.tryEmit(EngineEvent.BlockNow(fg))
+        }
+
+        return nextDelay(screenOn, fgGroup, toNight, secToBreak, breakUntil?.let { it - wall })
+    }
+
+    private fun nextDelay(screenOn: Boolean, fg: GroupToday?, toNight: Long?, toBreak: Long?, breakLeftMs: Long?): Long {
+        if (!screenOn) return 30_000L
+        var next = 5_000L
+        fun consider(sec: Long?) {
+            if (sec == null || sec <= 0) return
+            // ближайший порог: конец, 1 мин, первое предупреждение
+            for (thr in listOf(0L, 60L, 300L)) {
+                val d = (sec - thr) * 1000L
+                if (d in 1..next) next = d
+            }
+        }
+        if (fg != null) consider(fg.remainingSec)
+        consider(toNight)
+        consider(toBreak)
+        breakLeftMs?.let { if (it in 1..next) next = it }
+        return next.coerceAtLeast(300L)
+    }
+
+    private suspend fun onNewDay(day: String) {
+        val prev = currentDay
+        if (prev != null && ledger.usedSec.isNotEmpty()) Graph.time.saveUsage(prev, ledger.usedSec)
+        currentDay = day
+        fold = null
+        ledger = Ledger()
+        ledgerFromSaved = false
+        fired.clear()
+        synchronized(overlayIntervals) { overlayIntervals.clear(); overlayStart = null }
+        val ts = Graph.time
+        ts.saveDayState(ts.dayState(day).copy(accountingOk = ts.dayState(day).accountingOk && usage.hasAccess()))
+        accruePiggy(day)
+        ts.trimUsage(LocalDate.parse(day).minusDays(90).toString())
+    }
+
+    /** R16: начисление за прошедшие дни, в которые программа работала (R-7), один раз. */
+    private suspend fun accruePiggy(today: String) {
+        val ts = Graph.time
+        val perTen = Graph.m2.piggyPerTen()
+        val groupsAll = Graph.groups.all()
+        val pkgToGroup = rules.values.filter { it.status == AppStatus.GROUP && it.groupId != null }.associate { it.packageName to it.groupId!! }
+        for (st in ts.daysToAccrue(today)) {
+            val d = LocalDate.parse(st.day)
+            val wd = d.dayOfWeek.value
+            val used = Budget.usedByGroup(ts.usage(st.day), pkgToGroup)
+            val bonuses = ts.bonuses(st.day)
+            val days = groupsAll.map { g ->
+                PiggyDay(g.def, g.limitOn(wd), bonuses.filter { it.groupId == g.def.id && !it.fromPiggy }.sumOf { it.minutes }, used[g.def.id] ?: 0L)
+            }
+            val add = Piggy.accrual(days, perTen, st.accountingOk)
+            ts.accruePiggy(st.day, add, "не потратил время")
+        }
+    }
+
+    // ---- решения для службы спецвозможности
+
+    /** Вердикт для приложения на экране (R-5): все причины сразу. */
+    fun verdict(pkg: String): Verdict {
+        val s = _state.value
+        val active = ::app.isInitialized && ParentModeRepo.isActive(app)
+        val nightMs = s.nightUntil?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+        return Verdicts.of(
+            VerdictInput(
+                pkg = pkg,
+                protected = protectedPkgs,
+                blocked = blocked,
+                pkgToGroup = s.pkgToGroup,
+                groups = s.groups.associate { it.today.group.id to it.today },
+                nightUntilMs = nightMs,
+                breakUntilMs = s.breakUntilMs,
+                parentMode = active,
+            ),
+        )
+    }
+
+    /** Тексты окна по времени (FR-15, макет M2). null — причина не про время (запрещено — прежнее окно). */
+    fun blockInfo(pkg: String, v: Verdict): BlockInfo? {
+        val s = _state.value
+        val main = v.main ?: return null
+        if (main == Reason.FORBIDDEN) return null
+        val g = s.group(v.groupId)?.today
+        val name = g?.group?.name ?: ""
+        val nightText = s.nightUntil?.let { "Из копилки можно взять с ${TimeText.hhmm(it.toLocalTime())}" }
+        val whyNot = when {
+            Reason.NIGHT in v.reasons -> nightText ?: "Сейчас запретные часы"
+            Reason.BREAK in v.reasons -> "Сейчас перерыв"
+            else -> null
+        }
+        val kind: BlockKind
+        val title: String
+        val again: String
+        val detail: String
+        val sticker: String
+        when (main) {
+            Reason.TIME_UP -> {
+                kind = BlockKind.TIME_UP
+                title = "$name: время на сегодня закончилось"
+                again = "Можно снова: завтра"
+                detail = "Сегодня: ${TimeText.minutes((g!!.usedSec / 60).toInt())} из ${TimeText.minutes(g.givenMin)}"
+                sticker = "048"
+            }
+            Reason.CLOSED_TODAY -> {
+                kind = BlockKind.CLOSED_TODAY
+                title = "$name: сегодня нельзя"
+                again = "Можно снова: завтра в 00:00"
+                detail = "По ${WEEKDAY_DATIVE[s.weekday - 1]} «$name» закрыты"
+                sticker = "048"
+            }
+            Reason.NIGHT -> {
+                kind = BlockKind.NIGHT
+                title = "Сейчас нельзя"
+                again = "Можно снова в ${s.nightUntil?.let { TimeText.hhmm(it.toLocalTime()) } ?: ""}"
+                detail = nightTodayText(s) ?: "Запретные часы"
+                sticker = "104"
+            }
+            else -> {
+                kind = BlockKind.BREAK
+                title = "Перерыв на отдых"
+                again = "Можно снова в ${s.breakUntilMs?.let { TimeText.hhmm(LocalTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault())) } ?: ""}"
+                detail = ""
+                sticker = "031"
+            }
+        }
+        return BlockInfo(
+            kind = kind, pkg = pkg, title = title, again = again, detail = detail, sticker = sticker,
+            groupId = g?.group?.id, groupName = name, piggyBalance = s.piggy,
+            piggyHelps = v.piggyHelps && g?.group?.restricted == true, piggyWhyNot = if (g?.group?.restricted == false) "Копилка — только для игр и соцсетей" else whyNot,
+            bonusHelps = v.bonusHelps,
+            breakUntilMs = s.breakUntilMs, breakMessage = if (kind == BlockKind.BREAK) s.breakMessage else null,
+        )
+    }
+
+    /** «Нельзя с 21:00 до 07:00» на сегодня, «Сегодня запрет снят» или null. */
+    fun nightTodayText(s: TodayState): String? {
+        if (s.nightWaived) return "Сегодня запрет снят"
+        val list = NightHours.todayIntervals(s.night, s.weekday)
+        if (list.isEmpty()) return null
+        return list.joinToString(", ") { "Нельзя с ${hm(it.startMin)} до ${hm(it.endMin)}" }
+    }
+
+    fun hm(min: Int): String = TimeText.hhmm(LocalTime.of((min / 60) % 24, min % 60))
+
+    private val WEEKDAY_DATIVE = listOf("понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям")
+
+    // ---- действия (окна, экран ребёнка, родитель)
+
+    suspend fun addBonus(groupId: Long, minutes: Int) {
+        val s = _state.value
+        val name = s.group(groupId)?.today?.group?.name ?: return
+        Graph.time.addParentBonus(s.day, groupId, name, minutes)
+        recompute()
+        _events.tryEmit(EngineEvent.Added("Добавлено ${TimeText.minuteWord(minutes)}"))
+    }
+
+    /** R16: проверка — в domain (Piggy.canTake); здесь запись. Возвращает текст причины отказа или null. */
+    suspend fun takePiggy(groupId: Long, minutes: Int): String? {
+        recompute()
+        val s = _state.value
+        val g = s.group(groupId)?.today ?: return "Нет такой группы"
+        val nightMs = s.nightUntil?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+        return when (val r = Piggy.canTake(minutes, s.piggy, g.group, nightMs, s.breakUntilMs)) {
+            Piggy.Take.Ok -> {
+                Graph.time.takeFromPiggy(s.day, groupId, g.group.name, minutes)
+                recompute()
+                _events.tryEmit(EngineEvent.Added("Добавлено ${TimeText.minuteWord(minutes)}"))
+                null
+            }
+            is Piggy.Take.NotEnough -> "В копилке только ${TimeText.minutes(r.balance)}"
+            is Piggy.Take.Night -> "Сейчас запретные часы"
+            Piggy.Take.Break -> "Сейчас перерыв"
+            Piggy.Take.WrongGroup -> "Копилка — только для игр и соцсетей"
+        }
+    }
+
+    suspend fun waiveNight() {
+        Graph.time.waiveNightToday(_state.value.day)
+        recompute()
+    }
+
+    suspend fun endBreak() {
+        Graph.time.endBreakEarly(_state.value.day, wallNow())
+        recompute()
+    }
+
+    // ---- предупреждения
+
+    private fun warn(w: Warning, g: GroupToday, s: TodayState) {
+        Graph.events.let { log -> scope.launch { log.add(EventType.LIMIT, "предупреждение: ${w.kind} ${w.thresholdMin} мин (${g.group.name})") } }
+        if (w.thresholdMin == 1) {
+            _events.tryEmit(EngineEvent.LastMinute(w, g.group.name, w.kind == WarnKind.LIMIT && g.group.restricted && s.piggy > 0 && s.nightUntil == null && s.breakUntilMs == null))
+            return
+        }
+        val text = when (w.kind) {
+            WarnKind.LIMIT -> "${g.group.name}: через ${TimeText.minuteWord(w.thresholdMin)} время закончится" to "Сохрани игру"
+            WarnKind.NIGHT -> "Через ${TimeText.minuteWord(w.thresholdMin)} начнутся запретные часы" to "Сохрани игру"
+            WarnKind.BREAK -> "Через ${TimeText.minuteWord(w.thresholdMin)} перерыв на ${TimeText.minutes(s.breakCfg.restMin)}" to "Сохрани игру"
+        }
+        Notifications.warning(app, text.first, text.second)
+    }
+
+    // ---- надёжные часы: сохранение
+
+    private fun encodeAnchor(a: ClockAnchor) = "${a.wallMs},${a.elapsedMs},${a.trustedMs}"
+    private fun decodeAnchor(raw: String?): ClockAnchor? {
+        val p = raw?.split(',')?.mapNotNull { it.toLongOrNull() } ?: return null
+        return if (p.size == 3) ClockAnchor(p[0], p[1], p[2]) else null
+    }
+
+    /** Для S-сценариев: сбросить накопленное (после подмены учёта). */
+    fun resetForTest() {
+        currentDay = null
+        fold = null
+        ledger = Ledger()
+        ledgerFromSaved = false
+        fired.clear()
+        anchor = null
+        synchronized(overlayIntervals) { overlayIntervals.clear(); overlayStart = null }
+    }
+
+    @Suppress("unused")
+    private fun groupDefOf(id: Long): GroupDef? = _state.value.group(id)?.today?.group
+}

@@ -34,6 +34,9 @@ object Notifications {
     const val CHANNEL_ALERT = "alert"
     const val ID_STATUS = 1
     const val ID_ALERT = 2
+    /** M2 (FR-14): предупреждение «через 5 минут время закончится» — со звуком. */
+    const val CHANNEL_WARN = "warn"
+    const val ID_WARN = 3
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -43,6 +46,9 @@ object Notifications {
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERT, context.getString(R.string.channel_alert), NotificationManager.IMPORTANCE_HIGH),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WARN, "Предупреждения о времени", NotificationManager.IMPORTANCE_HIGH),
         )
     }
 
@@ -81,6 +87,27 @@ object Notifications {
             .build()
         runCatching { context.getSystemService(NotificationManager::class.java).notify(ID_ALERT, n) }
     }
+
+    /** FR-14: «Игры: через 5 минут время закончится. Сохрани игру» — со звуком, всплывает поверх игры. */
+    fun warning(context: Context, title: String, text: String) {
+        ensureChannels(context)
+        val n = NotificationCompat.Builder(context, CHANNEL_WARN)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .setTimeoutAfter(5 * 60_000L)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND)
+            .build()
+        lastWarning = title
+        runCatching { context.getSystemService(NotificationManager::class.java).notify(ID_WARN, n) }
+    }
+
+    /** Для S-сценариев: заголовок последнего предупреждения. */
+    @Volatile var lastWarning: String? = null
 
     fun clearControlOff(context: Context) {
         context.getSystemService(NotificationManager::class.java).cancel(ID_ALERT)

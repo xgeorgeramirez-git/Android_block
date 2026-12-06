@@ -118,6 +118,13 @@ object Device {
         ui.waitForIdle()
     }
 
+    /** M2: программа открывается на «Моё время» (FR-13) — к вводу PIN через «Настройки (родитель)». */
+    fun toParentPin() {
+        if (waitText("Введите PIN", 1_500)) return
+        if (waitText("Настройки (родитель)", 10_000)) click("Настройки (родитель)")
+        waitText("Введите PIN", 8_000)
+    }
+
     /** Ввод верного PIN с повтором нажатия (AB-18): ждём, что экран «Введите PIN» сменился. */
     fun enterPinUntilInside(pin: String) {
         typeInto(0, pin)
