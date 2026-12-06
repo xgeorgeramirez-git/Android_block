@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.atlas404.androidblock.control.BlockAccessibilityService
 import ru.atlas404.androidblock.control.BlockOverlay
+import ru.atlas404.androidblock.control.RecentsCleaner
 import ru.atlas404.androidblock.control.RecentsTestHook
 import ru.atlas404.androidblock.control.SystemPackages
 
@@ -83,6 +84,8 @@ class S11RecentsCardTest {
         Thread.sleep(500)
         Device.launchApp(contacts)
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", Device.waitUntil(8_000) { BlockOverlay.visible })
+        // Недавние — когда программа их «открыла» (как на телефоне): раньше их закрыл бы «Домой» блокировки (CI 9114789)
+        assertTrue("уборка недавних не началась", Device.waitUntil(8_000) { RecentsCleaner.inProgress })
         Device.shell(fakeCmd)
         BlockOverlay.closingShown = false
         val ok = Device.ui.wait(Until.findObject(By.text("Понятно")), 5_000) ?: error("нет кнопки «Понятно»: ${Device.describeScreen()}")
