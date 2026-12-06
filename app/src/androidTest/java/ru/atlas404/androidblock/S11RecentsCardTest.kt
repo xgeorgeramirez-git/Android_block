@@ -37,10 +37,15 @@ class S11RecentsCardTest {
         // Системной командой: запуск из программы сразу после «Домой» Android задерживает до 5 с (AB-15),
         // и тест через раз не дожидался экрана (CI 06.12). Настоящие недавние открываются без задержки.
         val cmd = "am start -n ${ctx.packageName}/.FakeRecentsActivity -f 0x10008000 --esa ${FakeRecentsActivity.EXTRA_LABELS} ${cards.joinToString(",")}"
+        // В отдельном потоке: служба зовёт крючок из главного потока, а UiAutomation в это время может быть
+        // занят тестом (ожидание простоя главного потока) — взаимная блокировка (CI 06.12)
         RecentsTestHook.openRecents = {
-            runCatching {
-                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
-            }.isSuccess
+            Thread {
+                runCatching {
+                    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
+                }
+            }.start()
+            true
         }
     }
 
@@ -65,6 +70,7 @@ class S11RecentsCardTest {
         RecentsTestHook.extraPackages = emptySet()
         if (BlockOverlay.visible) runCatching { Device.click("На рабочий стол") }
         FakeRecentsActivity.current?.finish()
+        Device.waitUntil(5_000) { FakeRecentsActivity.current == null }
         Device.ui.pressHome()
     }
 
