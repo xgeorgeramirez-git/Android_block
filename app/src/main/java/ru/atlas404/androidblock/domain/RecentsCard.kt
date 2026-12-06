@@ -48,8 +48,31 @@ object RecentsCard {
         return labels.any { SettingsGuard.normalize(it) == n }
     }
 
+    /**
+     * FB-19 (HyperOS, журнал 06.12.2026): карточка недавних подписана «Telegram,Откреплено»,
+     * «Google Play (рабочий профиль), Откреплено» — название, затем через запятую состояние.
+     * Название карточки — до первой запятой, без пометки рабочего профиля.
+     */
+    fun cardTitle(desc: String?): String? {
+        val head = desc?.substringBefore(',')?.trim() ?: return null
+        val noProfile = head.replace(WORK_PROFILE, "").trim()
+        return noProfile.takeIf { it.isNotEmpty() }
+    }
+
+    private val WORK_PROFILE = Regex("""\s*\((?:рабоч[^)]*|work[^)]*)\)\s*$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Узел — карточка этого приложения: описание (contentDescription) — точное название или подпись
+     * HyperOS с этим названием. Узел с видимой надписью — это значок рабочего стола или подпись, не карточка
+     * (на HyperOS значки рабочего стола остаются в дереве под недавними).
+     */
+    fun isCardOf(node: RecentsNode, labels: Set<String>): Boolean {
+        if (SettingsGuard.normalize(node.text) != null) return false
+        return matches(node.desc, labels) || matches(cardTitle(node.desc), labels)
+    }
+
     fun onlyMatching(nodes: List<RecentsNode>, labels: Set<String>): List<RecentsNode> =
-        nodes.filter { matches(it.text, labels) || matches(it.desc, labels) }
+        nodes.filter { isCardOf(it, labels) }
 
     /**
      * Названия [pkg] для поиска карточки. Название, которое носит и другое приложение телефона,

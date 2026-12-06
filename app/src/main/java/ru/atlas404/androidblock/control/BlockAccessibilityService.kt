@@ -344,18 +344,18 @@ class BlockAccessibilityService : AccessibilityService() {
                     }
                     markCleanupActive()
                     val outcome = recents.clean(p, recentsLabels(p), recentsPackages())
-                    // Недавние закрыты — отложенная кнопка окна выполняется сразу, не дожидаясь «Остановить»
-                    // (флаг остаётся, если в очереди ещё приложения)
-                    cleanupActive = pendingCleanups.isNotEmpty()
-                    runPendingOverlayAction()
                     val needFallback = outcome == RecentsCleaner.Outcome.NO_CARD || outcome == RecentsCleaner.Outcome.DOUBT ||
                         outcome == RecentsCleaner.Outcome.NOT_REMOVED
                     if (withFallback && needFallback) {
                         killInBackground(p)
                         forceStopViaSettings(p)
-                        // «Остановить» тоже водит по экранам — следующую уборку только после него
+                        // FB-19: «Остановить» водит по экранам «О приложении» — под окном блокировки, кнопка окна
+                        // ждёт конца (иначе ребёнок видит «О приложении» уже на рабочем столе); следующая уборка — после
                         while (stopTarget != null) delay(250)
                     }
+                    // Кнопка окна, нажатая во время уборки, — сейчас (флаг остаётся, если в очереди ещё приложения)
+                    cleanupActive = pendingCleanups.isNotEmpty()
+                    runPendingOverlayAction()
                 }
             } finally {
                 cleanupActive = false

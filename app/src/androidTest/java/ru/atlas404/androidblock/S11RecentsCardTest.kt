@@ -80,13 +80,14 @@ class S11RecentsCardTest {
 
     @Test
     fun exactCardIsSwipedAway() {
-        useFakeRecents(label, "Other")
+        // Подпись как у HyperOS: «название,состояние» (FB-19, журнал Xiaomi 06.12.2026)
+        useFakeRecents("$label,Unpinned", "Other,Unpinned")
         blockAndWaitCleanup()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
         Device.metric("FB-17 недавние как у Meizu: $result; смахнуты: $removed; окно=${BlockOverlay.visible}")
         assertTrue("карточка не убрана: $result", result?.contains("карточка убрана") == true)
-        assertEquals("смахнута не та карточка", listOf(label), removed)
+        assertEquals("смахнута не та карточка", listOf("$label,Unpinned"), removed)
         // Окно блокировки всё время уборки на экране, в конце — рабочий стол
         assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
         assertTrue("после уборки не рабочий стол: ${Device.describeScreen()}", Device.waitUntil(5_000) { Device.ui.currentPackageName != Device.context.packageName })

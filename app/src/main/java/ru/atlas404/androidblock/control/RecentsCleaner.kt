@@ -91,8 +91,14 @@ class RecentsCleaner(
         if (labels.isEmpty()) return Outcome.DOUBT to "сомнение: название есть и у другого приложения — не трогаю"
         // Окна блокировки нет (например, вперёд вышел звонок) — недавние не открываем
         if (!overlay.isShown) return Outcome.NO_OVERLAY to "окна блокировки нет — недавние не открываю"
+        collect(labels, recentsPackages)
+        val before = lastSignature // экран до «Недавних» (рабочий стол)
         if (!openRecents()) return Outcome.NO_CARD to "недавние не открылись"
         opened = true
+        val startedAt = SystemClock.elapsedRealtime()
+        var retried = false
+        var prevSig: Int? = null
+        var sameSig = 0
         val screen = screenBox()
         // Недавние открываются с анимацией: карточка выбрана, только если два чтения подряд дали ту же рамку
         var last: CardPick = CardPick.Doubt("недавние не открылись")
@@ -109,6 +115,21 @@ class RecentsCleaner(
                 break
             }
             prev = card
+            val sig = lastSignature
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            if (sig == before) {
+                // FB-19 (Xiaomi, Brave): экран не сменился — «Недавние» не сработали (HyperOS глотает нажатие
+                // во время анимации «Домой»). Один повтор
+                if (elapsed >= RETRY_AFTER_MS && !retried) {
+                    retried = true
+                    openRecents()
+                }
+            } else {
+                // Недавние открыты и не меняются, а карточки нет — не ждём до конца (кнопка окна ждёт нас)
+                sameSig = if (sig == prevSig) sameSig + 1 else 0
+                if (sameSig >= 3 && elapsed >= SETTLED_MIN_MS) break
+            }
+            prevSig = sig
         }
         if (first == null) {
             // Данные для подгонки под прошивку: что было на экране недавних
@@ -169,8 +190,12 @@ class RecentsCleaner(
     }
 
     /** Узлы недавних с совпавшей надписью — с рамками самого узла и предков (до 8 уровней). */
+    /** Отпечаток экрана недавних при последнем [collect]: меняется, пока экран меняется. */
+    private var lastSignature = 0
+
     private fun collect(labels: Set<String>, recentsPackages: Set<String>): List<RecentsNode> {
         val out = ArrayList<RecentsNode>()
+        var sig = 17
         // Своё окно блокировки (поверх всего) — не недавние
         val roots = runCatching { service.windows }.getOrNull().orEmpty()
             .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
@@ -187,13 +212,16 @@ class RecentsCleaner(
                 seen++
                 val text = n.text?.toString()
                 val desc = n.contentDescription?.toString()
-                // Скрытые узлы (значки рабочего стола под недавними) — не карточки
-                if (n.isVisibleToUser && (RecentsCard.matches(text, labels) || RecentsCard.matches(desc, labels))) {
-                    out += RecentsNode(text, desc, chainOf(n))
+                sig = 31 * sig + (n.className?.hashCode() ?: 0) + 7 * (text?.hashCode() ?: 0) + 13 * (desc?.hashCode() ?: 0)
+                // Скрытые узлы — не карточки; значки с надписью — тоже (RecentsCard.isCardOf)
+                if (n.isVisibleToUser && desc != null) {
+                    val node = RecentsNode(text, desc, emptyList())
+                    if (RecentsCard.isCardOf(node, labels)) out += node.copy(chain = chainOf(n))
                 }
                 for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let(queue::add)
             }
         }
+        lastSignature = sig
         return out
     }
 
@@ -278,6 +306,8 @@ class RecentsCleaner(
         private const val OPEN_WAIT_MS = 7_000L
         private const val SETTLE_MS = 900L
         private const val READ_GAP_MS = 300L
+        private const val RETRY_AFTER_MS = 1_500L
+        private const val SETTLED_MIN_MS = 1_200L
         private const val GESTURE_MS = 250L
         private const val MAX_NODES = 800
 

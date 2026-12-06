@@ -124,4 +124,39 @@ class RecentsCardTest {
         // То же приложение в рабочем пространстве — то же название, это не «другое приложение»
         assertEquals(setOf("Likee"), RecentsCard.labelsFor("com.likee", setOf("Likee"), apps + ("com.likee" to "Likee")))
     }
+
+    // FB-19: подписи карточек HyperOS (журнал Xiaomi 06.12.2026)
+    @Test
+    fun hyperOsCardTitles() {
+        assertEquals("Telegram", RecentsCard.cardTitle("Telegram,Откреплено"))
+        assertEquals("Google Play", RecentsCard.cardTitle("Google Play (рабочий профиль), Откреплено"))
+        assertEquals("Файлы", RecentsCard.cardTitle("Файлы,Откреплено"))
+        assertEquals("Likee", RecentsCard.cardTitle("Likee"))
+    }
+
+    @Test
+    fun hyperOsCardIsFound() {
+        val card = Box(246, 535, 833, 1865)
+        val nodes = listOf(
+            RecentsNode(null, "Telegram,Откреплено", listOf(Box(0, 535, 218, 1865), screen)),
+            RecentsNode(null, "Google Play (рабочий профиль), Откреплено", listOf(card, screen)),
+        )
+        assertEquals(card, (RecentsCard.pick(nodes, setOf("Google Play"), screen) as CardPick.Found).card)
+    }
+
+    @Test
+    fun hyperOsSimilarTitleIsNotTheApp() {
+        val card = Box(246, 535, 833, 1865)
+        val p = RecentsCard.pick(listOf(RecentsNode(null, "Google Play Игры,Откреплено", listOf(card, screen))), setOf("Google Play"), screen)
+        assertTrue(p is CardPick.Doubt)
+    }
+
+    @Test
+    fun homeIconWithTextIsNotACard() {
+        // Значок «Настройки» рабочего стола (надпись + описание) под недавними HyperOS — не карточка,
+        // даже если его родитель большой
+        val icon = RecentsNode("Настройки", "Настройки", listOf(Box(540, 1302, 794, 1577), Box(30, 700, 1040, 1800), screen))
+        assertTrue(RecentsCard.pick(listOf(icon), setOf("Настройки"), screen) is CardPick.Doubt)
+    }
 }
+
