@@ -98,12 +98,20 @@ object RecentsCard {
         if (cards.isEmpty()) return CardPick.Doubt("надпись есть, рамки карточки нет")
         // Значок и рамка одной карточки — одна карточка: оставляем внешние рамки
         val outer = cards.filter { c -> cards.none { o -> o != c && o.contains(c) } }
-        if (outer.size != 1) return CardPick.Doubt("карточек с таким названием ${outer.size}")
+        if (outer.size != 1) return CardPick.Doubt("$SEVERAL ${outer.size}")
         val card = outer.single()
         if (!screen.contains(card)) return CardPick.Doubt("карточка не целиком на экране")
         val swipes = if (card.width >= screen.width * WIDE) listOf(Swipe.RIGHT, Swipe.UP) else listOf(Swipe.UP, Swipe.RIGHT)
         return CardPick.Found(card, swipes)
     }
+
+    /**
+     * Сомнение окончательное (несколько карточек с одним названием) — от анимации недавних не зависит,
+     * ждать дальше незачем. «Нет карточки», «нет рамки», «не целиком» могут быть от анимации или прокрутки.
+     */
+    fun isFinal(d: CardPick.Doubt): Boolean = d.reason.startsWith(SEVERAL)
+
+    private const val SEVERAL = "карточек с таким названием"
 
     /** Начало и конец жеста: из середины карточки вверх за её край или вправо почти до края экрана. */
     fun path(card: Box, swipe: Swipe, screen: Box): Pair<Pair<Int, Int>, Pair<Int, Int>> {

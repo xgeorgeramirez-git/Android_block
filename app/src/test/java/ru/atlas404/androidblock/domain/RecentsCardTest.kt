@@ -1,6 +1,7 @@
 package ru.atlas404.androidblock.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -165,5 +166,21 @@ class RecentsCardTest {
         val widget = RecentsNode(null, "Часы", listOf(Box(68, 160, 1012, 672), screen))
         assertTrue(RecentsCard.pick(listOf(widget), setOf("Часы"), screen) is CardPick.Doubt)
     }
-}
 
+    @Test
+    fun severalCardsIsAFinalDoubtOthersMayBeAnimation() {
+        // FB-22: окно ждёт уборку ≤ 3 с — при окончательном сомнении искать дальше незачем
+        val two = RecentsCard.pick(
+            listOf(
+                RecentsNode(null, "Контакты", listOf(Box(40, 600, 520, 1700), screen)),
+                RecentsNode(null, "Контакты", listOf(Box(560, 600, 1040, 1700), screen)),
+            ),
+            setOf("Контакты"),
+            screen,
+        ) as CardPick.Doubt
+        assertTrue(RecentsCard.isFinal(two))
+        assertFalse(RecentsCard.isFinal(CardPick.Doubt(RecentsCard.NO_CARD)))
+        assertFalse(RecentsCard.isFinal(CardPick.Doubt("надпись есть, рамки карточки нет")))
+        assertFalse(RecentsCard.isFinal(CardPick.Doubt("карточка не целиком на экране")))
+    }
+}

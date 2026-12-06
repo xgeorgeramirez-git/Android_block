@@ -322,6 +322,9 @@ class BlockAccessibilityService : AccessibilityService() {
 
     /** Очередь уборки: по одному приложению за раз, второе заблокированное не теряется (ревью 0.1.10, M1). */
     private fun scheduleCleanup(pkg: String, fallback: Boolean) {
+        // Повторное событие того же запуска, когда это приложение уже убирается, — второй раз в очередь не ставим
+        // (CI 0.1.13: второй заход писал «пропущено — уже убирали» и держал окно «Закрываю…»)
+        if (pkg == cleaningPkg) return
         pendingCleanups[pkg] = (pendingCleanups[pkg] ?: false) || fallback
         cleanupActive = true
         if (cleanupJob?.isActive == true) return

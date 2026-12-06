@@ -106,12 +106,17 @@ class RecentsCleaner(
         while (SystemClock.elapsedRealtime() < until) {
             delay(READ_GAP_MS)
             if (!overlay.isShown) return Outcome.NO_OVERLAY to "окно блокировки убрано — прерываю"
+            val prevPick = last
             last = RecentsCard.pick(collect(labels, recentsPackages), labels, screen)
             val card = (last as? CardPick.Found)?.card
             if (card != null && card == prev) {
                 first = last as CardPick.Found
                 break
             }
+            // FB-22: окончательное сомнение (несколько карточек с одним названием) два чтения подряд — дальше не ищем,
+            // окно «Закрываю приложение…» не ждёт зря
+            val d = last as? CardPick.Doubt
+            if (d != null && RecentsCard.isFinal(d) && prevPick == d) break
             prev = card
             val sig = lastSignature
             val elapsed = SystemClock.elapsedRealtime() - startedAt
