@@ -66,4 +66,26 @@ class SettingsGuardTest {
         assertEquals("wi-fi", SettingsGuard.normalize("Wi‑Fi"))
         assertEquals("звук и вибрация", SettingsGuard.normalize("Звук и вибрация"))
     }
+
+    // FB-18 (Xiaomi, журнал 06.12.2026): «Защита приложений» HyperOS 3 при открытии Telegram показывает
+    // окно «Безопасности» без надписей (класс FrameLayout, не экран) — оно не раздел, закрывать нельзя
+    private fun lock(cls: String?, title: String? = null, texts: List<String> = emptyList()) =
+        SettingsGuard.decide(ScreenInfo("com.miui.securitycenter", title, texts, cls), true, false)
+
+    @Test fun appLockOverlayWithoutTextIsOpen() = assertEquals(GuardDecision.ALLOW, lock("android.widget.FrameLayout"))
+
+    @Test fun appLockOverlayViewClassIsOpen() = assertEquals(GuardDecision.ALLOW, lock("android.view.View"))
+
+    @Test fun securityScreenWithTextsStillNeedsPin() =
+        assertEquals(GuardDecision.REQUIRE_PIN, lock("android.widget.FrameLayout", texts = listOf("Безопасность", "Очистка")))
+
+    @Test fun securityActivityWithoutTextsStillNeedsPin() =
+        assertEquals(GuardDecision.REQUIRE_PIN, lock("com.miui.securityscan.MainActivity"))
+
+    @Test fun unknownClassWithoutTextsStillNeedsPin() = assertEquals(GuardDecision.REQUIRE_PIN, lock(null))
+
+    @Test fun settingsEmptyOverlayStillNeedsPin() = assertEquals(
+        GuardDecision.REQUIRE_PIN,
+        SettingsGuard.decide(ScreenInfo("com.android.settings", null, emptyList(), "android.widget.FrameLayout"), true, false),
+    )
 }

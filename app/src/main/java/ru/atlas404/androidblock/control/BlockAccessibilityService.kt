@@ -240,7 +240,15 @@ class BlockAccessibilityService : AccessibilityService() {
             setupDone = setupDone,
             parentModeActive = false,
         )
-        if (d == ru.atlas404.androidblock.domain.GuardDecision.ALLOW) return false
+        if (d == ru.atlas404.androidblock.domain.GuardDecision.ALLOW) {
+            // FB-18: для проверки на телефоне — окно «Защиты приложений» пропущено (не чаще раза в минуту)
+            val now = SystemClock.elapsedRealtime()
+            if (ru.atlas404.androidblock.domain.SettingsGuard.isAppLockOverlay(screen) && now - appLockLoggedAt > 60_000) {
+                appLockLoggedAt = now
+                scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg: окно «Защиты приложений» пропущено (${screen.className})") }
+            }
+            return false
+        }
         ru.atlas404.androidblock.DebugLog.i("Настройки по PIN: $pkg «$title» $texts")
         if (!overlay.isShown) {
             scope.launch { Graph.events.add(EventType.SETTINGS_GUARD, "$pkg «${title ?: "?"}» ${screen.className ?: ""} ${texts.take(6)}") }
@@ -256,6 +264,7 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private var settingsResetAt = 0L
+    private var appLockLoggedAt = 0L
 
     /**
      * FB-16: закрытый раздел не должен оставлять Настройки «свёрнутыми» на нём — иначе любое следующее

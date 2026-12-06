@@ -47,6 +47,22 @@ object SettingsGuard {
      */
     val ALLOWED_CLASS_PARTS: Set<String> = setOf("confirmaccesscontrol", "applicationlock")
 
+    /**
+     * FB-18 (HyperOS 3, журнал 06.12.2026): «Защита приложений» при открытии защищённого приложения (Telegram)
+     * показывает поверх него окно «Безопасности», а не экран: класс — обычный элемент (FrameLayout/View),
+     * надписей наверху нет. Закрывать его — значит закрывать само разрешённое приложение.
+     * Экран «Безопасности» — это экран (класс Activity) или окно с надписями: он по-прежнему по PIN.
+     */
+    val APP_LOCK_PACKAGES: Set<String> = setOf("com.miui.securitycenter", "com.meizu.safe")
+
+    fun isAppLockOverlay(screen: ScreenInfo): Boolean {
+        if (screen.packageName !in APP_LOCK_PACKAGES) return false
+        val cls = screen.className ?: return false
+        val plainView = cls.startsWith("android.widget.") || cls.startsWith("android.view.")
+        val noText = (listOf(screen.title) + screen.topTexts).mapNotNull(::normalize).isEmpty()
+        return plainView && noText
+    }
+
     /** Надпись заставки запуска Android 12+ — значит, содержимого ещё нет (AB-21). */
     val SPLASH_TEXTS: Set<String> = setOf("значок приложения", "application icon")
 
@@ -73,6 +89,7 @@ object SettingsGuard {
         if (pkg !in GUARDED_PACKAGES) return GuardDecision.ALLOW
         val cls = screen.className?.lowercase()
         if (cls != null && ALLOWED_CLASS_PARTS.any { it in cls }) return GuardDecision.ALLOW
+        if (isAppLockOverlay(screen)) return GuardDecision.ALLOW
         if (pkg != "com.android.settings") return GuardDecision.REQUIRE_PIN
         val candidates = (listOf(screen.title) + screen.topTexts).mapNotNull(::normalize)
         if (candidates.isEmpty()) return GuardDecision.REQUIRE_PIN
