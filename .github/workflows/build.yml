@@ -3,7 +3,7 @@ name: build
 # Сборка и тесты — только на машинах GitHub (ubuntu-latest). Свои раннеры не подключать.
 on:
   push:
-    branches: [main]
+    branches: [main, m2]
   pull_request:
   workflow_dispatch:
 
@@ -120,10 +120,15 @@ jobs:
           path: out/*.apk
           retention-days: 30
 
-  # Приёмка: S-сценарии на эмуляторе Android 14 (как у Meizu Lucky 08)
+  # Приёмка: S-сценарии на эмуляторах Android 14 (как у Meizu Lucky 08) и Android 15 (HyperOS 3.0 у Xiaomi; B-7)
   e2e:
+    name: e2e (API ${{ matrix.api }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
     steps:
       - uses: actions/checkout@v4
 
@@ -146,7 +151,7 @@ jobs:
       - name: S-сценарии на эмуляторе
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -177,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-screens-and-reports
+          name: e2e-screens-and-reports-${{ matrix.api }}
           path: |
             screens/
             app/build/reports/androidTests/
