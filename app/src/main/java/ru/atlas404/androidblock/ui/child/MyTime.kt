@@ -214,7 +214,7 @@ private fun Hero(s: TodayState) {
 }
 
 private fun minuteOfDay(ms: Long): Int {
-    val t = java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(ms), java.time.ZoneId.systemDefault())
+    val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
     return t.hour * 60 + t.minute
 }
 

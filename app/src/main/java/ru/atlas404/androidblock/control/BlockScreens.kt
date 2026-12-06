@@ -124,7 +124,7 @@ fun OverlayContent(model: OverlayModel, closing: Boolean, actions: OverlayAction
     Box(Modifier.fillMaxSize().lobbyBackground(dim = if (sheet != Sheet.NONE) 0.55f else 0f)) {
         when (model) {
             is OverlayModel.Forbidden -> LobbyBlock(
-                top = { Sticker("110", 168.dp, animate = true) },
+                top = { Sticker("110", 168.dp, animate = !closing) },
                 title = "Приложение «${model.appLabel}» запрещено родителем",
                 info = { LobbyText("Остальные приложения работают как обычно", 16.sp, align = TextAlign.Center) },
                 closing = closing,
@@ -174,7 +174,7 @@ private fun LimitBlock(info: BlockInfo, closing: Boolean, added: String?, action
                     BreakTimer(info.breakUntilMs ?: 0L, actions)
                 }
             } else {
-                Sticker(info.sticker, 160.dp, animate = true)
+                Sticker(info.sticker, 160.dp, animate = !closing)
             }
         },
         title = info.title,

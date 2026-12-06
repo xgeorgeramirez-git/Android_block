@@ -135,10 +135,10 @@ object ControlEngine {
     @Volatile private var protectedPkgs: Set<String> = emptySet()
     @Volatile private var ignorePkgs: Set<String> = emptySet()
 
-    /** Тест-крючки (только debug: src/debug/…/Hooks.kt; в выпускной сборке не задаются). */
-    @Volatile var nowOverride: (() -> Long)? = null
-    @Volatile var usageOverride: (() -> Map<String, Long>)? = null
-    @Volatile var intervalsOverride: (() -> List<Interval>)? = null
+    // Тест-крючки S-сценариев — EngineTestHook (src/debug; в src/release всегда null), B-14
+    private val nowOverride get() = EngineTestHook.now
+    private val usageOverride get() = EngineTestHook.usage
+    private val intervalsOverride get() = EngineTestHook.intervals
 
     fun start(context: Context) {
         synchronized(this) {
@@ -313,7 +313,7 @@ object ControlEngine {
         }
 
         // R17: запретные часы (по надёжным часам)
-        val nowLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(trusted), zone)
+        val nowLocal = Instant.ofEpochMilli(trusted).atZone(zone).toLocalDateTime()
         val st = ts.dayState(day)
         val night = ts.night()
         val waived = if (st.nightWaived) setOf(nowLocal.toLocalDate()) else emptySet()
@@ -328,7 +328,7 @@ object ControlEngine {
         val br = BreakPlan.compute(playIntervals, fromWall, wall, cfg, endedEarly)
         val breakUntil = br.activeUntilMs?.takeIf { it > wall }
 
-        val fg = if (screenOn) fold?.currentPkg else null
+        val fg = EngineTestHook.foreground?.invoke() ?: if (screenOn) fold?.currentPkg else null
         val fgGroup = fg?.let { pkgToGroup[it] }?.let { gid -> groups.firstOrNull { it.today.group.id == gid }?.today }
         val secToBreak = if (cfg.enabled && breakUntil == null) BreakPlan.secondsToBreak(br, cfg) else null
 
@@ -500,7 +500,7 @@ object ControlEngine {
             else -> {
                 kind = BlockKind.BREAK
                 title = "Перерыв на отдых"
-                again = "Можно снова в ${s.breakUntilMs?.let { TimeText.hhmm(LocalTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault())) } ?: ""}"
+                again = "Можно снова в ${s.breakUntilMs?.let { TimeText.hhmm(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime()) } ?: ""}"
                 detail = ""
                 sticker = "031"
             }

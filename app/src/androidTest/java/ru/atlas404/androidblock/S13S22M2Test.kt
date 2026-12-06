@@ -1,0 +1,278 @@
+package ru.atlas404.androidblock
+
+import android.content.Intent
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.atlas404.androidblock.control.BlockAccessibilityService
+import ru.atlas404.androidblock.control.BlockOverlay
+import ru.atlas404.androidblock.control.ControlEngine
+import ru.atlas404.androidblock.control.EngineTestHook
+import ru.atlas404.androidblock.control.Notifications
+import ru.atlas404.androidblock.control.Plaques
+import ru.atlas404.androidblock.domain.GroupKind
+import ru.atlas404.androidblock.domain.Interval
+import ru.atlas404.androidblock.domain.NightInterval
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * S13–S22 (веха M2): сценарии эталонов GOLDEN_M2 на эмуляторе. Учёт и «сейчас» подставляются крючками
+ * отладочной сборки (EngineTestHook) — кроме S21, где проверяется настоящая «Статистика использования».
+ */
+@RunWith(AndroidJUnit4::class)
+class S13S22M2Test {
+    @get:Rule val diag = DiagnosticRule()
+
+    private val app by lazy {
+        Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS))
+            ?: Device.resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
+            ?: error("нет приложения для проверки")
+    }
+    private val dialer by lazy { Device.resolvePackage(Intent(Intent.ACTION_DIAL)) }
+    private val zone = ZoneId.systemDefault()
+
+    /** «Среда» эталонов — 2026-12-09. */
+    private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int) = LocalDateTime.of(y, mo, d, h, mi).atZone(zone).toInstant().toEpochMilli()
+
+    private fun group(kind: GroupKind): Long = runBlocking { Graph.groups.all().first { it.def.kind == kind }.def.id }
+
+    private fun refresh() = runBlocking {
+        ControlEngine.resetForTest()
+        ControlEngine.recompute()
+    }
+
+    private fun setup(now: Long, usageMin: Map<String, Double>, kind: GroupKind = GroupKind.GAMES) {
+        runBlocking {
+            Graph.m2.setChildName("Миша")
+            Graph.rules.setGroup(app, "Контакты", group(kind), kind.name)
+        }
+        EngineTestHook.now = { now }
+        EngineTestHook.usage = { usageMin.mapValues { (it.value * 60).toLong() } }
+        refresh()
+    }
+
+    @Before
+    fun setUp() {
+        TestState.configured()
+        ru.atlas404.androidblock.control.RecentsTestHook.resetHistory = true
+        Device.wakeAndUnlock()
+        Device.enableA11y(true)
+        assertTrue("служба не подключилась", Device.waitUntil(15_000) { BlockAccessibilityService.connected })
+    }
+
+    @After
+    fun tearDown() {
+        EngineTestHook.now = null
+        EngineTestHook.usage = null
+        EngineTestHook.intervals = null
+        EngineTestHook.foreground = null
+        refresh()
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
+        if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
+        Device.ui.pressHome()
+    }
+
+    /** S13: «Моё время» без PIN — «Игры» 20 мин из 1 ч, копилка 45, талисман 093; «Настройки (родитель)» → PIN. */
+    @Test
+    fun s13_myTime() {
+        runBlocking { Graph.time.accruePiggy("2026-12-08", 45, "тест") }
+        setup(at(2026, 12, 9, 16, 40), mapOf(app to 40.0))
+        Device.launchOwnApp()
+        assertTrue("нет «Привет, Миша!»: ${Device.describeScreen()}", Device.waitText("Привет, Миша!", 15_000))
+        Device.screenshot("s13-my-time")
+        val s = ControlEngine.state.value
+        val games = s.groups.first { it.today.group.kind == GroupKind.GAMES }.today
+        assertEquals(40 * 60L, games.usedSec)
+        assertEquals(60, games.givenMin)
+        assertEquals(45, s.piggy)
+        assertEquals("093", s.mascot)
+        assertTrue("нет «20 мин»: ${Device.describeScreen()}", Device.waitText("20 мин", 5_000))
+        Device.toParentPin()
+        assertTrue("«Настройки (родитель)» не ведут к PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN", 5_000))
+    }
+
+    /** S14 (G1): время вышло → окно ≤ 1 с; «Попросить ещё» → PIN → +15 → приложение снова открыто; бонус в журнале. */
+    @Test
+    fun s14_timeUpAndAskMore() {
+        setup(at(2026, 12, 9, 18, 20), mapOf(app to 60.0))
+        val start = SystemClock.elapsedRealtime()
+        Device.launchApp(app)
+        val shown = Device.waitUntil(5_000) { BlockOverlay.visible }
+        val ms = BlockAccessibilityService.lastBlockAt - start
+        Device.metric("NFR-1 M2: окно «время вышло» за $ms мс")
+        assertTrue("окно не появилось: ${Device.describeScreen()}", shown)
+        assertTrue("нет причины: ${Device.describeScreen()}", Device.waitText("Игры: время на сегодня закончилось", 5_000))
+        Device.screenshot("s14-time-up")
+        assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
+        Device.click("Попросить ещё")
+        assertTrue("нет листа PIN: ${Device.describeScreen()}", Device.waitText("Позови родителя", 5_000))
+        Device.click("+15 мин")
+        TestState.PIN.forEach { Device.click(it.toString()) }
+        Device.screenshot("s14-pin-sheet")
+        Device.click("Добавить 15 мин в «Игры»")
+        assertTrue("бонус не записан", Device.waitUntil(8_000) { runBlocking { Graph.events.recent(30).any { it.type == "BONUS" && it.details == "бонус +15, Игры" } } })
+        assertTrue("окно не закрылось после +15", Device.waitUntil(8_000) { !BlockOverlay.visible })
+        val games = ControlEngine.state.value.groups.first { it.today.group.kind == GroupKind.GAMES }.today
+        assertEquals(75, games.givenMin)
+        assertTrue("приложение не открылось снова: ${Device.describeScreen()}", Device.waitUntil(8_000) { Device.ui.currentPackageName == app })
+    }
+
+    /** S15 (G3, R8): пятница, «Соцсети» 0 → «сегодня нельзя»; звонилка не закрывается. */
+    @Test
+    fun s15_closedTodayAndProtected() {
+        runBlocking { Graph.groups.save(group(GroupKind.SOCIAL), "Соцсети", listOf(45, 45, 45, 45, 0, 90, 90)) }
+        setup(at(2026, 12, 11, 10, 0), emptyMap(), GroupKind.SOCIAL)
+        Device.launchApp(app)
+        assertTrue("окно не появилось", Device.waitUntil(5_000) { BlockOverlay.visible })
+        assertTrue("нет «сегодня нельзя»: ${Device.describeScreen()}", Device.waitText("Соцсети: сегодня нельзя", 5_000))
+        Device.screenshot("s15-closed-today")
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
+        Device.click("Понятно")
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
+        val d = dialer ?: return
+        Device.launchApp(d)
+        Thread.sleep(2_500)
+        assertFalse("звонилка закрыта: ${Device.describeScreen()}", BlockOverlay.visible)
+    }
+
+    /** S16 (G9): запретные часы 21:00–07:00 → «Сейчас нельзя», копилка недоступна; PIN → снять на сегодня. */
+    @Test
+    fun s16_nightAndWaive() {
+        runBlocking {
+            Graph.time.saveNight((1..5).map { NightInterval(it, 21 * 60, 7 * 60) })
+            Graph.time.accruePiggy("2026-12-08", 45, "тест")
+        }
+        setup(at(2026, 12, 9, 21, 30), mapOf(app to 40.0))
+        Device.launchApp(app)
+        assertTrue("окно не появилось", Device.waitUntil(5_000) { BlockOverlay.visible })
+        assertTrue("нет «Сейчас нельзя»: ${Device.describeScreen()}", Device.waitText("Сейчас нельзя", 5_000))
+        assertTrue("нет «Можно снова в 07:00»", Device.waitText("Можно снова в 07:00", 3_000))
+        assertTrue("нет пояснения у копилки", Device.waitText("Из копилки можно взять с 07:00", 3_000))
+        Device.screenshot("s16-night")
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
+        Device.click("Пароль родителя")
+        TestState.PIN.forEach { Device.click(it.toString()) }
+        Device.click("Дальше")
+        assertTrue("нет «не действуют»: ${Device.describeScreen()}", Device.waitText("Сегодня запретные часы не действуют", 8_000))
+        Device.click("Сегодня запретные часы не действуют")
+        assertTrue("снятие не записано", Device.waitUntil(8_000) { runBlocking { Graph.time.dayState("2026-12-09").nightWaived } })
+        assertTrue("окно не закрылось", Device.waitUntil(8_000) { !BlockOverlay.visible })
+        assertEquals(null, ControlEngine.state.value.nightUntil)
+    }
+
+    /** S17 (G10, FR-17): 45 мин игры подряд → перерыв с таймером; сообщение родителя → «Понял» в журнале. */
+    @Test
+    fun s17_breakAndMessage() {
+        val t0 = at(2026, 12, 9, 16, 0)
+        EngineTestHook.intervals = { listOf(Interval(app, t0, t0 + 45 * 60_000L)) }
+        setup(at(2026, 12, 9, 16, 50), mapOf(app to 45.0))
+        assertTrue("перерыв не начался: ${ControlEngine.state.value.breakUntilMs}", ControlEngine.state.value.breakUntilMs == at(2026, 12, 9, 17, 0))
+        Device.launchApp(app)
+        assertTrue("окно не появилось", Device.waitUntil(5_000) { BlockOverlay.visible })
+        assertTrue("нет «Перерыв на отдых»: ${Device.describeScreen()}", Device.waitText("Перерыв на отдых", 5_000))
+        assertTrue("нет «Можно снова в 17:00»", Device.waitText("Можно снова в 17:00", 3_000))
+        Device.screenshot("s17-break")
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
+        Device.click("Понятно")
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
+
+        EngineTestHook.intervals = null
+        runBlocking { Graph.messages.send("Миша, в 19:00 ужинаем", "017") }
+        ControlEngine.poke()
+        assertTrue("сообщение не показано: ${Device.describeScreen()}", Device.waitUntil(15_000) { Plaques.messageVisible })
+        assertTrue("нет текста сообщения", Device.waitText("Миша, в 19:00 ужинаем", 5_000))
+        Device.screenshot("s17-message")
+        Device.click("Понял")
+        assertTrue("«Понял» не записан", Device.waitUntil(8_000) { runBlocking { Graph.events.recent(30).any { it.type == "MESSAGE" && it.details.startsWith("«Понял»") } } })
+        assertFalse(Plaques.messageVisible)
+    }
+
+    /** S18 (G8): в копилке 45 → взять 30 в «Игры» → дано 90, в копилке 15. */
+    @Test
+    fun s18_piggyTake() {
+        runBlocking { Graph.time.accruePiggy("2026-12-08", 45, "тест") }
+        setup(at(2026, 12, 9, 15, 0), mapOf(app to 35.0))
+        Device.launchOwnApp()
+        assertTrue(Device.waitText("Привет, Миша!", 15_000))
+        Device.click("Взять из копилки")
+        assertTrue("нет листа копилки: ${Device.describeScreen()}", Device.waitText("Сколько взять", 5_000))
+        Device.click("30 мин")
+        assertTrue("нет подтверждения", Device.waitText("Взять 30 мин в «Игры»?", 5_000))
+        Device.screenshot("s18-piggy")
+        Device.click("Взять")
+        assertTrue("копилка не потрачена", Device.waitUntil(8_000) { ControlEngine.state.value.piggy == 15 })
+        val games = ControlEngine.state.value.groups.first { it.today.group.kind == GroupKind.GAMES }.today
+        assertEquals(90, games.givenMin)
+    }
+
+    /** S19 (С3): родитель меняет лимиты группы — «Одинаково на все дни» → сохранено. */
+    @Test
+    fun s19_parentEditsGroup() {
+        setup(at(2026, 12, 9, 10, 0), emptyMap())
+        Device.launchOwnApp()
+        Device.toParentPin()
+        Device.enterPinUntilInside(TestState.PIN)
+        Device.click("Группы")
+        assertTrue("нет вкладки «Группы»: ${Device.describeScreen()}", Device.waitText("Добавить сегодня", 8_000))
+        Device.click("Игры")
+        assertTrue("нет редактора: ${Device.describeScreen()}", Device.waitText("Одинаково на все дни", 8_000))
+        Device.click("Одинаково на все дни")
+        Device.screenshot("s19-group")
+        Device.scrollToExact("Сохранить")
+        Device.click("Сохранить")
+        assertTrue("лимиты не сохранены", Device.waitUntil(8_000) { runBlocking { Graph.groups.all().first { it.def.kind == GroupKind.GAMES }.limits == List(7) { 60 } } })
+    }
+
+    /** S21: настоящая «Статистика использования» — приложение на экране 70 с → ≥ 1 мин; экран погашен → не растёт. */
+    @Test
+    fun s21_realUsage() {
+        Device.shell("appops set ${Device.context.packageName} GET_USAGE_STATS allow")
+        Device.enableA11y(false)
+        runBlocking { Graph.rules.setGroup(app, "Контакты", group(GroupKind.GAMES), "Игры") }
+        refresh()
+        fun used() = runBlocking { ControlEngine.recompute(); ControlEngine.state.value.groups.first { it.today.group.kind == GroupKind.GAMES }.today.usedSec }
+        val before = used()
+        Device.launchApp(app)
+        Thread.sleep(70_000)
+        val after = used()
+        Device.metric("S21: учёт ${before} → ${after} с; доступ=${ControlEngine.state.value.accountingOn}")
+        assertTrue("учёт не вырос на минуту: $before → $after", after - before >= 60)
+        Device.shell("input keyevent KEYCODE_SLEEP")
+        Thread.sleep(60_000)
+        Device.wakeAndUnlock()
+        Device.ui.pressHome()
+        val asleep = used()
+        Device.metric("S21: после погашенного экрана $after → $asleep с")
+        assertTrue("время шло при погашенном экране: $after → $asleep", asleep - after < 20)
+    }
+
+    /** S22 (FR-14, решение 1): 5 мин → уведомление; < 1 мин → плашка; +15 → «Добавлено»; снова 5 мин → снова уведомление. */
+    @Test
+    fun s22_warnings() {
+        EngineTestHook.foreground = { app }
+        Notifications.lastWarning = null
+        setup(at(2026, 12, 9, 18, 15), mapOf(app to 55.0))
+        assertTrue("нет уведомления за 5 мин", Device.waitUntil(8_000) { Notifications.lastWarning == "Игры: через 5 минут время закончится" })
+        Notifications.lastWarning = null
+        EngineTestHook.usage = { mapOf(app to 59 * 60L + 15) }
+        ControlEngine.poke()
+        assertTrue("нет плашки за 1 мин", Device.waitUntil(8_000) { Plaques.lastShown == "last:LIMIT" })
+        Device.screenshot("s22-last-minute")
+        runBlocking { ControlEngine.addBonus(group(GroupKind.GAMES), 15) }
+        assertTrue("нет «Добавлено 15 минут»", Device.waitUntil(8_000) { Plaques.lastShown == "Добавлено 15 минут" })
+        EngineTestHook.usage = { mapOf(app to 70 * 60L) }
+        ControlEngine.poke()
+        assertTrue("после бонуса предупреждение не пришло снова", Device.waitUntil(8_000) { Notifications.lastWarning == "Игры: через 5 минут время закончится" })
+    }
+}

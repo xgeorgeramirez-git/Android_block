@@ -43,8 +43,9 @@ class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwne
             setViewTreeLifecycleOwner(this@OverlayOwner)
             setViewTreeSavedStateRegistryOwner(this@OverlayOwner)
             setViewTreeViewModelStoreOwner(this@OverlayOwner)
-            // Композиция живёт, пока жива служба: повторный показ окна не собирает экран заново (NFR-1 ≤ 1 с)
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@OverlayOwner))
+            // Окно снимают с экрана — Compose останавливает его отрисовку; при следующем показе экран собирается
+            // заново. Сохранять композицию нельзя: она «замерзает» в последнем кадре (CI 07.12: «Закрываю…» навсегда)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent(content)
         }
 }

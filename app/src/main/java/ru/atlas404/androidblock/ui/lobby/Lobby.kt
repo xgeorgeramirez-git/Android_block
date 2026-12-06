@@ -283,12 +283,13 @@ object StickerCache {
 }
 
 @Composable
-fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Boolean = false) {
+fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Boolean = false, loops: Int = 3) {
     val ctx = LocalContext.current
     val json = remember(code) { StickerCache.json(ctx, code) } ?: return
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(json), cacheKey = "sticker-$code")
     if (animate) {
-        LottieAnimation(composition, iterations = LottieConstants.IterateForever, modifier = modifier.size(size))
+        // Несколько кругов, не бесконечно: анимация рисуется процессором и не должна тормозить кнопки окна (AB-33)
+        LottieAnimation(composition, iterations = if (loops <= 0) LottieConstants.IterateForever else loops, modifier = modifier.size(size))
     } else {
         LottieAnimation(composition, progress = { 0f }, modifier = modifier.size(size))
     }

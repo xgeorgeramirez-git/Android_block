@@ -51,10 +51,7 @@ import ru.atlas404.androidblock.domain.AutostartStep
 
 enum class Vendor { XIAOMI, MEIZU, OTHER }
 
-/** Для S-сценариев: прошивка «как у Meizu» на эмуляторе (FB-12). В обычной работе — null. */
-object VendorOverride {
-    @Volatile var forced: Vendor? = null
-}
+// VendorOverride — src/debug (S10) и src/release (пустышка), B-14
 
 fun vendor(): Vendor {
     VendorOverride.forced?.let { return it }

@@ -28,17 +28,7 @@ import kotlin.coroutines.resume
  * На Meizu и в AOSP смахивание карточки ещё и завершает приложение — «Остановить» тогда не нужно.
  * Решение, какую карточку смахнуть, — в [RecentsCard] (при сомнении — ничего).
  */
-/**
- * Для S-сценариев: эмулятор (Pixel Launcher) не показывает карточки недавних службам спецвозможностей,
- * поэтому тест открывает свой экран «недавних», устроенный как у Meizu (карточка = рамка с названием).
- * В обычной работе — пусто.
- */
-object RecentsTestHook {
-    @Volatile var openRecents: (() -> Boolean)? = null
-    @Volatile var extraPackages: Set<String> = emptySet()
-    /** Забыть, какие приложения недавно убирали (каждый сценарий начинает с чистого листа). */
-    @Volatile var resetHistory = false
-}
+// RecentsTestHook — src/debug (крючки S-сценариев) и src/release (пустышка), B-14
 
 class RecentsCleaner(
     private val service: AccessibilityService,

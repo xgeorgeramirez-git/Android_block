@@ -89,7 +89,7 @@ class Plaques(private val service: AccessibilityService) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.BOTTOM }
-        runCatching { wm.addView(plaqueView, lp) }.onSuccess { plaqueRoot = plaqueView }
+        runCatching { wm.addView(plaqueView, lp) }.onSuccess { plaqueRoot = plaqueView; plaqueVisible = true }
     }
 
     fun hidePlaque() {
@@ -97,6 +97,7 @@ class Plaques(private val service: AccessibilityService) {
         runCatching { wm.removeView(v) }
         plaqueRoot = null
         plaque = null
+        plaqueVisible = false
     }
 
     /** FR-17: карточка поверх экрана; «Понял» — в журнал. */
@@ -111,13 +112,14 @@ class Plaques(private val service: AccessibilityService) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         )
-        runCatching { wm.addView(messageView, lp) }.onSuccess { messageRoot = messageView }
+        runCatching { wm.addView(messageView, lp) }.onSuccess { messageRoot = messageView; messageVisible = true }
     }
 
     fun hideMessage() {
         val v = messageRoot ?: return
         runCatching { wm.removeView(v) }
         messageRoot = null
+        messageVisible = false
     }
 
     private var ackHandler: (ParentMessage) -> Unit = {}
@@ -197,7 +199,7 @@ class Plaques(private val service: AccessibilityService) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (m.sticker != null) Sticker(m.sticker, 150.dp, animate = true)
+                if (m.sticker != null) Sticker(m.sticker, 150.dp, animate = true, loops = 0)
                 LobbyText("Сообщение от родителя", 15.sp, Color(0xFFFFD54A), align = TextAlign.Center)
                 OutlinedText(m.text, if (m.text.length > 120) 20.sp else 26.sp, align = TextAlign.Center, maxLines = 12, modifier = Modifier.fillMaxWidth())
                 LobbyButton("Понял", LobbyButtonKind.GOLD, {
@@ -209,7 +211,11 @@ class Plaques(private val service: AccessibilityService) {
     }
 
     companion object {
-        /** Для S-сценариев: последняя показанная плашка. */
+        /** Для S-сценариев: последняя показанная плашка; что сейчас на экране. */
         @Volatile var lastShown: String? = null
+        @Volatile var plaqueVisible = false
+            private set
+        @Volatile var messageVisible = false
+            private set
     }
 }

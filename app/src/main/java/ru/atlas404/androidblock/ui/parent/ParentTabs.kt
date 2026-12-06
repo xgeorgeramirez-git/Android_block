@@ -334,7 +334,7 @@ private fun RulesList(open: (RulesPage) -> Unit) {
     }
 }
 
-private fun localTime(ms: Long) = java.time.LocalTime.ofInstant(java.time.Instant.ofEpochMilli(ms), java.time.ZoneId.systemDefault())
+private fun localTime(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
 
 @Composable
 private fun RuleRow(icon: @Composable () -> Unit, title: String, sub: String, onClick: () -> Unit) {
