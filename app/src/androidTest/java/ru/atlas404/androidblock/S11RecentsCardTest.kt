@@ -68,38 +68,45 @@ class S11RecentsCardTest {
         Device.ui.pressHome()
     }
 
-    private fun blockAndWaitCleanup() {
-        // Память «недавно убирали» — чистая перед самой блокировкой (поздние события прошлого сценария её не съедят)
+    /**
+     * Ребёнок открыл запрещённое и СРАЗУ нажал «На рабочий стол» (заказчица 06.12.2026: «нажал — и закрылось»):
+     * окно закрывается мгновенно, уборка бросается. Потом ребёнок сам открывает недавние (тест открывает
+     * экран как у Meizu/HyperOS) — программа смахивает карточку, которую не успела убрать.
+     */
+    private fun blockPressHomeThenOpenRecents(): Long {
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         RecentsTestHook.resetHistory = true
         TestState.block(contacts)
         Thread.sleep(500)
         Device.launchApp(contacts)
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", Device.waitUntil(8_000) { BlockOverlay.visible })
+        val t0 = android.os.SystemClock.uptimeMillis()
+        Device.click("На рабочий стол")
+        Device.waitUntil(3_000) { !BlockOverlay.visible }
+        val reaction = android.os.SystemClock.uptimeMillis() - t0
+        Thread.sleep(1_000)
         Device.shell(fakeCmd)
-        assertTrue("уборка не началась", Device.waitUntil(5_000) { lastRecentsEvent() != null || BlockAccessibilityService.cleanupActive })
-        Device.waitUntil(20_000) { lastRecentsEvent() != null }
+        Device.waitUntil(10_000) { lastRecentsEvent()?.contains("недавние открыл ребёнок") == true }
+        return reaction
     }
 
     @Test
     fun exactCardIsSwipedAway() {
         // Подпись как у HyperOS: «название,состояние» (FB-19, журнал Xiaomi 06.12.2026)
         useFakeRecents("$label,Unpinned", "Other,Unpinned")
-        blockAndWaitCleanup()
+        val reaction = blockPressHomeThenOpenRecents()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
-        Device.metric("FB-17 недавние как у Meizu: $result; смахнуты: $removed; окно=${BlockOverlay.visible}")
+        Device.metric("FB-19 кнопка: ${reaction} мс; недавние открыл ребёнок: $result; смахнуты: $removed")
+        assertTrue("«На рабочий стол» сработала не сразу: $reaction мс", reaction < 1_500)
         assertTrue("карточка не убрана: $result", result?.contains("карточка убрана") == true)
         assertEquals("смахнута не та карточка", listOf("$label,Unpinned"), removed)
-        // Окно блокировки всё время уборки на экране, в конце — рабочий стол
-        assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
-        assertTrue("после уборки не рабочий стол: ${Device.describeScreen()}", Device.waitUntil(5_000) { Device.ui.currentPackageName != Device.context.packageName })
     }
 
     @Test
     fun twoCardsWithTheSameNameAreLeftAlone() {
         useFakeRecents(label, label)
-        blockAndWaitCleanup()
+        blockPressHomeThenOpenRecents()
         val result = lastRecentsEvent()
         val removed = synchronized(FakeRecentsActivity.removed) { FakeRecentsActivity.removed.toList() }
         Device.metric("FB-17 две карточки с одним названием: $result; смахнуты: $removed")

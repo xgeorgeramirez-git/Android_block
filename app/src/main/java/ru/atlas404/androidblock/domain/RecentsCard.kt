@@ -33,8 +33,11 @@ sealed interface CardPick {
  * у Launcher3 (эмулятор, Pixel) — в значке внутри рамки, поэтому рамку ищем среди предков.
  */
 object RecentsCard {
-    /** Карточка — не меньше 20 % высоты и 25 % ширины экрана, но не весь экран (список, окно). */
-    private const val MIN_H = 0.20
+    /**
+     * Карточка — не меньше 40 % высоты и 25 % ширины экрана, но не весь экран (список, окно). Карточки
+     * недавних: Meizu 69 %, HyperOS 55 %, Pixel 75 % высоты; виджет «Часы» HyperOS (21 %) — не карточка.
+     */
+    private const val MIN_H = 0.40
     private const val MIN_W = 0.25
     private const val MAX_W = 0.97
 

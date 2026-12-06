@@ -97,7 +97,7 @@ class RecentsCardTest {
     @Test
     fun fullWidthCardSwipesSideways() {
         // Вертикальный список недавних (MIUI): карточка почти во всю ширину — смахивается вбок
-        val card = Box(30, 600, 1050, 1300)
+        val card = Box(30, 600, 1050, 1700)
         val p = RecentsCard.pick(listOf(meizuCard("Likee", card)), setOf("Likee"), screen) as CardPick.Found
         assertEquals(listOf(Swipe.RIGHT, Swipe.UP), p.swipes)
     }
@@ -157,6 +157,13 @@ class RecentsCardTest {
         // даже если его родитель большой
         val icon = RecentsNode("Настройки", "Настройки", listOf(Box(540, 1302, 794, 1577), Box(30, 700, 1040, 1800), screen))
         assertTrue(RecentsCard.pick(listOf(icon), setOf("Настройки"), screen) is CardPick.Doubt)
+    }
+
+    @Test
+    fun hyperOsClockWidgetIsNotACard() {
+        // Виджет «Часы» рабочего стола HyperOS (описание без надписи, 944x512) остаётся в дереве под недавними
+        val widget = RecentsNode(null, "Часы", listOf(Box(68, 160, 1012, 672), screen))
+        assertTrue(RecentsCard.pick(listOf(widget), setOf("Часы"), screen) is CardPick.Doubt)
     }
 }
 

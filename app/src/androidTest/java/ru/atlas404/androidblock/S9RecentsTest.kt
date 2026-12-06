@@ -70,6 +70,12 @@ class S9RecentsTest {
         Device.launchOwnApp()
         assertTrue("нет ввода PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN"))
         Device.enterPinUntilInside(TestState.PIN)
+        // Предусловие: программа на экране (после выключения спецвозможности система иногда уводит на рабочий стол)
+        if (!Device.waitText("Исправить", 3_000)) {
+            Device.metric("S9: программа ушла с экрана до «Исправить»: ${Device.describeScreen()} — открываю снова")
+            Device.launchOwnApp()
+            if (Device.waitText("Введите PIN", 5_000)) Device.enterPinUntilInside(TestState.PIN)
+        }
         Device.click("Исправить")
         assertTrue("нет списка разрешений: ${Device.describeScreen()}", Device.waitText("Контроль приложений"))
         Device.click("Открыть настройки")
