@@ -132,8 +132,31 @@ object Device {
     /** M2: программа открывается на «Моё время» (FR-13) — к вводу PIN через «Настройки (родитель)». */
     fun toParentPin() {
         if (waitText("Введите PIN", 1_500)) return
-        if (waitText("Настройки (родитель)", 10_000)) click("Настройки (родитель)")
-        waitText("Введите PIN", 8_000)
+        // AB-18: касание в момент запуска экрана иногда теряется — повторяем, пока не откроется ввод PIN
+        repeat(3) {
+            if (waitText("Настройки (родитель)", 10_000)) runCatching { click("Настройки (родитель)") }
+            if (waitText("Введите PIN", 5_000)) return
+        }
+    }
+
+    /** Нажать и дождаться текста следующего экрана; касание повторяется до трёх раз (AB-18). */
+    fun clickUntil(button: String, expected: String): Boolean {
+        repeat(3) {
+            if (waitText(expected, 500)) return true
+            runCatching { click(button) }
+            if (waitText(expected, 5_000)) return true
+        }
+        return false
+    }
+
+    /** Запустить приложение и дождаться его на экране: после «Остановить» система до ~20 с не даёт его открыть. */
+    fun launchAppAndWait(pkg: String, timeoutMs: Long = 40_000): Boolean {
+        val until = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            launchApp(pkg)
+            if (waitUntil(8_000) { ui.currentPackageName == pkg }) return true
+        }
+        return false
     }
 
     /** Ввод верного PIN с повтором нажатия (AB-18): ждём, что экран «Введите PIN» сменился. */

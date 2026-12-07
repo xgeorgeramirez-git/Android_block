@@ -79,8 +79,7 @@ class S9RecentsTest {
             Device.toParentPin()
             if (Device.waitText("Введите PIN", 5_000)) Device.enterPinUntilInside(TestState.PIN)
         }
-        Device.click("Исправить")
-        assertTrue("нет списка разрешений: ${Device.describeScreen()}", Device.waitText("Контроль приложений"))
+        assertTrue("нет списка разрешений: ${Device.describeScreen()}", Device.clickUntil("Исправить", "Контроль приложений"))
         Device.click("Открыть настройки")
         assertTrue(
             "настройки не открылись: ${Device.describeScreen()}",

@@ -242,11 +242,12 @@ class S13S22M2Test {
         runBlocking { Graph.rules.setGroup(app, "Контакты", group(GroupKind.GAMES), "Игры") }
         refresh()
         fun used() = runBlocking { ControlEngine.recompute(); ControlEngine.state.value.groups.first { it.today.group.kind == GroupKind.GAMES }.today.usedSec }
+        // Предусловие: приложение действительно на экране (после «Остановить» в прошлых сценариях не сразу открывается)
+        assertTrue("приложение не открылось: ${Device.describeScreen()}; ${Device.packageState(app)}", Device.launchAppAndWait(app))
         val before = used()
-        Device.launchApp(app)
         Thread.sleep(70_000)
         val after = used()
-        Device.metric("S21: учёт ${before} → ${after} с; доступ=${ControlEngine.state.value.accountingOn}")
+        Device.metric("S21: учёт ${before} → ${after} с; доступ=${ControlEngine.state.value.accountingOn}; на экране=${Device.ui.currentPackageName}")
         assertTrue("учёт не вырос на минуту: $before → $after", after - before >= 60)
         Device.shell("input keyevent KEYCODE_SLEEP")
         Thread.sleep(60_000)
