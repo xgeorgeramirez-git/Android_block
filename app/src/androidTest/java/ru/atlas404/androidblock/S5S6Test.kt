@@ -71,7 +71,12 @@ class S5S6Test {
         val fresh = SecurityStore(Graph.db.settings(), Graph.events)
         val remaining = runBlocking { fresh.remainingLockMs() }
         assertTrue("блокировка не сохранилась: $remaining", remaining in 1..60_000)
+        // Сначала уйти со старого экрана ввода PIN: иначе toParentPin застаёт его ещё видимым (гонка с
+        // пересозданием окна при CLEAR_TASK, CI 3d284fd) и возвращается, а новое окно открывается на «Моё время»
+        Device.ui.pressHome()
+        Device.waitUntil(5_000) { Device.ui.currentPackageName != Device.context.packageName }
         Device.launchOwnApp()
+        Device.waitText("Привет", 10_000)
         Device.toParentPin()
         assertTrue("после повторного открытия нет блокировки: ${Device.describeScreen()}", Device.waitText("Слишком много попыток", 15_000))
         Device.screenshot("s06-lockout")
