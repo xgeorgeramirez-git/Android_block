@@ -57,6 +57,9 @@ class S2BlockTest {
         val ms = BlockAccessibilityService.lastBlockAt - start
         Log.i("S2", "NFR-1: блокировка за $ms мс")
         Device.metric("NFR-1: блокировка за $ms мс; приложение=$contacts")
+        // Снимок — когда окно уже нарисовано (флаг ставится раньше первого кадра)
+        Device.waitText("запрещено родителем", 3_000)
+        Thread.sleep(300)
         Device.screenshot("s02-blocked")
         assertTrue("окно блокировки не появилось: ${Device.describeScreen()}", shown)
         assertTrue("блокировка дольше 2 с: $ms мс", ms in 0..2_000)

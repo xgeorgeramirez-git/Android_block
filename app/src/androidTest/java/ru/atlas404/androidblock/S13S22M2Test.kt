@@ -268,6 +268,8 @@ class S13S22M2Test {
         EngineTestHook.usage = { mapOf(app to 59 * 60L + 15) }
         ControlEngine.poke()
         assertTrue("нет плашки за 1 мин", Device.waitUntil(8_000) { Plaques.lastShown == "last:LIMIT" })
+        Device.waitText("осталась 1 минута", 3_000)
+        Thread.sleep(300)
         Device.screenshot("s22-last-minute")
         runBlocking { ControlEngine.addBonus(group(GroupKind.GAMES), 15) }
         assertTrue("нет «Добавлено 15 минут»", Device.waitUntil(8_000) { Plaques.lastShown == "Добавлено 15 минут" })

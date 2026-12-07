@@ -244,7 +244,7 @@ private fun PiggyButton(info: BlockInfo, onClick: () -> Unit) {
             info.piggyBalance <= 0 -> "В копилке пока пусто"
             else -> null
         }
-        if (why != null) LobbyText(why, 13.sp, Color(0xFFD9D3FF), align = TextAlign.Center)
+        if (why != null) LobbyText(why, 14.sp, Color(0xFFD9D3FF), align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp))
     }
 }
 
@@ -281,7 +281,7 @@ private fun LobbyBlock(
                     LobbyText("Подожди пару секунд", 15.sp, align = TextAlign.Center)
                 } else {
                     buttons()
-                    if (footer != null) LobbyText(footer, 13.sp, align = TextAlign.Center, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+                    if (footer != null) LobbyText(footer, 14.sp, align = TextAlign.Center, weight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -291,18 +291,25 @@ private fun LobbyBlock(
 /** Таймер перерыва «14 : 59», идёт вживую; на нуле — breakOver. */
 @Composable
 private fun BreakTimer(untilMs: Long, actions: OverlayActions) {
-    var left by remember(untilMs) { mutableLongStateOf(((untilMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)) }
+    // Время — в шкале двигателя (та же, что у untilMs), а не системные часы напрямую
+    var left by remember(untilMs) { mutableLongStateOf(((untilMs - ControlEngine.nowWallMs()) / 1000).coerceAtLeast(0)) }
     LaunchedEffect(untilMs) {
         while (left > 0) {
             delay(1000)
-            left = ((untilMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+            left = ((untilMs - ControlEngine.nowWallMs()) / 1000).coerceAtLeast(0)
         }
         actions.breakOver()
     }
+    // Час и больше — показываем часы и минуты, чтобы в плитке всегда было не больше двух цифр
+    val (big, small, bigLabel, smallLabel) = if (left >= 3600) {
+        Quad(left / 3600, (left % 3600) / 60, "часы", "минуты")
+    } else {
+        Quad(left / 60, left % 60, "минуты", "секунды")
+    }
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        TimerTile("%02d".format(left / 60), "минуты")
+        TimerTile("%02d".format(big.coerceAtMost(99)), bigLabel)
         OutlinedText(":", 44.sp, modifier = Modifier.padding(top = 14.dp))
-        TimerTile("%02d".format(left % 60), "секунды")
+        TimerTile("%02d".format(small), smallLabel)
     }
 }
 
@@ -558,3 +565,5 @@ private fun GuardContent(closing: Boolean, actions: OverlayActions) {
         }
     }
 }
+
+private data class Quad(val a: Long, val b: Long, val c: String, val d: String)

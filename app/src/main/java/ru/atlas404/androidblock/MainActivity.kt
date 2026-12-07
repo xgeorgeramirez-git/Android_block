@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val screen by vm.screen.collectAsState()
+                    // Синий экран ребёнка — светлые значки строки состояния, остальные экраны светлые — тёмные значки
+                    ru.atlas404.androidblock.ui.parent.StatusBarIcons(dark = screen != Screen.Child)
                     when (screen) {
                         Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         Screen.Wizard -> WizardScreen(vm)

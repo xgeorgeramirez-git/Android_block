@@ -166,7 +166,7 @@ fun PiggyPill(minutes: Int) {
     ) {
         Coin(32.dp)
         Column {
-            LobbyText("В копилке", 11.sp)
+            LobbyText("В копилке", 13.sp)
             OutlinedText(TimeText.minutes(minutes), 17.sp, color = Lobby.Gold)
         }
     }
@@ -235,7 +235,7 @@ private fun GroupCard(g: GroupToday) {
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                LobbyText("осталось", 11.sp)
+                LobbyText("осталось", 13.sp)
                 OutlinedText(if (g.closedToday) "нельзя" else TimeText.seconds(g.remainingSec), 22.sp, color = c.light)
             }
         }

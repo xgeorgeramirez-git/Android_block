@@ -80,12 +80,13 @@ object Lobby {
     val Bg2 = Color(0xFF2A5CE0)
     val Bg3 = Color(0xFF15318C)
 
+    // Отдельные файлы начертаний: переменный шрифт открывался светлым (CI 07.12, визуальная приёмка)
     val Rubik = FontFamily(
-        Font(R.font.rubik, FontWeight.Medium),
-        Font(R.font.rubik, FontWeight.SemiBold),
-        Font(R.font.rubik, FontWeight.Bold),
-        Font(R.font.rubik, FontWeight.ExtraBold),
-        Font(R.font.rubik, FontWeight.Black),
+        Font(R.font.rubik_medium, FontWeight.Medium),
+        Font(R.font.rubik_semibold, FontWeight.SemiBold),
+        Font(R.font.rubik_bold, FontWeight.Bold),
+        Font(R.font.rubik_extrabold, FontWeight.ExtraBold),
+        Font(R.font.rubik_black, FontWeight.Black),
     )
 }
 
@@ -122,11 +123,15 @@ fun OutlinedText(
     align: TextAlign = TextAlign.Start,
     maxLines: Int = 3,
 ) {
-    val stroke = (size.value / 11f).coerceAtLeast(3f)
+    // Толщина обводки и сдвиг тени — в dp (как в макете: 3–4 px CSS), переводим в пиксели экрана
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val strokeDp = (size.value / 11f).coerceIn(2.5f, 4f)
     val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = size, lineHeight = size * 1.1f, textAlign = align)
+    // По центру — на всю ширину: иначе короткий однострочный заголовок прижимался влево
+    val fill = if (align == TextAlign.Center) Modifier.fillMaxWidth() else Modifier
     Box(modifier) {
-        Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = stroke * 2f, join = StrokeJoin.Round)), maxLines = maxLines)
-        Text(text, style = base.copy(color = color, shadow = Shadow(Lobby.Ink, Offset(0f, (size.value / 16f).coerceAtLeast(2f)), 0f)), maxLines = maxLines)
+        Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = strokeDp * 2f * density, join = StrokeJoin.Round)), maxLines = maxLines, modifier = fill)
+        Text(text, style = base.copy(color = color, shadow = Shadow(Lobby.Ink, Offset(0f, (size.value / 16f).coerceIn(1.5f, 3f) * density), 0f)), maxLines = maxLines, modifier = fill)
     }
 }
 
@@ -137,7 +142,8 @@ fun FitText(text: String, size: TextUnit, color: Color, modifier: Modifier = Mod
     val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = weight, fontSize = fs, textAlign = TextAlign.Center)
     Box(modifier, contentAlignment = Alignment.Center) {
         if (outlined) {
-            Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = 6f, join = StrokeJoin.Round)), maxLines = 1, softWrap = false)
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = 5f * density, join = StrokeJoin.Round)), maxLines = 1, softWrap = false)
         }
         Text(
             text,
@@ -322,9 +328,10 @@ fun TimerTile(value: String, label: String) {
                 .border(3.dp, Lobby.Ink, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(value, style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = 52.sp, color = Lobby.Ink, fontFeatureSettings = "tnum"))
+            Text(value, maxLines = 1, softWrap = false, style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = 48.sp, color = Lobby.Ink, fontFeatureSettings = "tnum"))
         }
-        Text(label, style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Lobby.Sub))
+        Spacer(Modifier.height(8.dp))
+        Text(label, style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Lobby.Sub))
     }
 }
 

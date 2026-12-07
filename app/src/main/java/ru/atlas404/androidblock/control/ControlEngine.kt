@@ -228,6 +228,9 @@ object ControlEngine {
 
     private fun wallNow(): Long = nowOverride?.invoke() ?: System.currentTimeMillis()
 
+    /** Текущее время в той же шкале, что breakUntilMs/nightUntil (для таймеров окна). */
+    fun nowWallMs(): Long = wallNow()
+
     /** Один пересчёт; возвращает, через сколько мс следующий. */
     private suspend fun tick(): Long {
         val zone = ZoneId.systemDefault()

@@ -11,7 +11,7 @@ jobs=get(f"https://api.github.com/repos/{R}/actions/runs/{run}/jobs")["jobs"]
 j=[j for j in jobs if sub in j["name"]][0]
 log=get(f"https://api.github.com/repos/{R}/actions/jobs/{j['id']}/logs",raw=True).decode("utf-8","replace")
 parts={}
-for m in re.finditer(r"ABSHOT: ([^|]+)\|(\d+)\|(\d+)\|(\S+)",log):
+for m in re.finditer(r"ABSHOT\s*: ([^|]+)\|(\d+)\|(\d+)\|(\S+)",log):
     parts.setdefault(m.group(1),{})[int(m.group(2))]=(int(m.group(3)),m.group(4))
 for name,ch in parts.items():
     n=next(iter(ch.values()))[0]

@@ -34,11 +34,11 @@ object Adult {
     val GoldText = Color(0xFF5A3B00)
 
     val Inter = FontFamily(
-        Font(R.font.inter, FontWeight.Normal),
-        Font(R.font.inter, FontWeight.Medium),
-        Font(R.font.inter, FontWeight.SemiBold),
-        Font(R.font.inter, FontWeight.Bold),
-        Font(R.font.inter, FontWeight.ExtraBold),
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+        Font(R.font.inter_extrabold, FontWeight.ExtraBold),
     )
 
     private fun st(size: Int, w: FontWeight, c: Color = Ink) = TextStyle(fontFamily = Inter, fontWeight = w, fontSize = size.sp, color = c)
@@ -68,6 +68,17 @@ object Adult {
         remainingMin > 60 -> GreenBar
         remainingMin > 15 -> Blue
         else -> RedBar
+    }
+}
+
+/** Цвет значков строки состояния: тёмные на светлом экране родителя, светлые на синем экране ребёнка. */
+@Composable
+fun StatusBarIcons(dark: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (view.isInEditMode) return
+    androidx.compose.runtime.SideEffect {
+        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = dark
     }
 }
 
