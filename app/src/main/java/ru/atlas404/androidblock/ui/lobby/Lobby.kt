@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
 import ru.atlas404.androidblock.R
 import java.util.zip.GZIPInputStream
@@ -287,12 +286,26 @@ fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Bool
     val ctx = LocalContext.current
     val json = remember(code) { StickerCache.json(ctx, code) } ?: return
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(json), cacheKey = "sticker-$code")
+    var progress by remember(code) { mutableStateOf(0f) }
     if (animate) {
-        // Несколько кругов, не бесконечно: анимация рисуется процессором и не должна тормозить кнопки окна (AB-33)
-        LottieAnimation(composition, iterations = if (loops <= 0) LottieConstants.IterateForever else loops, modifier = modifier.size(size))
-    } else {
-        LottieAnimation(composition, progress = { 0f }, modifier = modifier.size(size))
+        // Экономная анимация (AB-33, CI 07.12): 15 кадров в секунду и несколько кругов, а не 60 к/с без конца —
+        // стикер рисуется процессором, и полная частота задерживала касание кнопок окна до 1,3 с
+        androidx.compose.runtime.LaunchedEffect(composition, loops) {
+            val c = composition ?: return@LaunchedEffect
+            val duration = c.duration.coerceAtLeast(500f)
+            val start = android.os.SystemClock.uptimeMillis()
+            while (true) {
+                val t = android.os.SystemClock.uptimeMillis() - start
+                if (loops > 0 && t >= duration * loops) {
+                    progress = 0f
+                    break
+                }
+                progress = (t % duration.toLong()) / duration
+                kotlinx.coroutines.delay(66)
+            }
+        }
     }
+    LottieAnimation(composition, progress = { progress }, modifier = modifier.size(size))
 }
 
 /** Плитка таймера (перерыв): светлая, тёмные цифры одинаковой ширины. */
