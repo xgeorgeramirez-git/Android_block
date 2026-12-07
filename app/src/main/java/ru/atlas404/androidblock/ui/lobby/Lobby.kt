@@ -27,6 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -124,15 +129,14 @@ fun OutlinedText(
     align: TextAlign = TextAlign.Start,
     maxLines: Int = 3,
 ) {
-    // Толщина обводки и сдвиг тени — в dp (как в макете: 3–4 px CSS), переводим в пиксели экрана
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val strokeDp = (size.value / 11f).coerceIn(2.5f, 4f)
+    // Обводка — копии текста цветом чернил вокруг (обычные глифы, без обводки контуром: AB-53), сдвиг вниз — тень
+    val radiusDp = (size.value / 11f).coerceIn(2f, 3.5f)
+    val dropDp = (size.value / 16f).coerceIn(1.5f, 3f)
     val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = size, lineHeight = size * 1.1f, textAlign = align)
     // По центру — на всю ширину: иначе короткий однострочный заголовок прижимался влево
     val fill = if (align == TextAlign.Center) Modifier.fillMaxWidth() else Modifier
     Box(modifier) {
-        Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = strokeDp * 2f * density, join = StrokeJoin.Round)), maxLines = maxLines, modifier = fill)
-        Text(text, style = base.copy(color = color, shadow = Shadow(Lobby.Ink, Offset(0f, (size.value / 16f).coerceIn(1.5f, 3f) * density), 0f)), maxLines = maxLines, modifier = fill)
+        Text(text, style = base.copy(color = color), maxLines = maxLines, modifier = fill.inkOutline(text, base, maxLines, true, radiusDp, dropDp))
     }
 }
 
@@ -142,16 +146,13 @@ fun FitText(text: String, size: TextUnit, color: Color, modifier: Modifier = Mod
     var fs by remember(text, size) { mutableStateOf(size) }
     val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = weight, fontSize = fs, textAlign = TextAlign.Center)
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (outlined) {
-            val density = androidx.compose.ui.platform.LocalDensity.current.density
-            Text(text, style = base.copy(color = Lobby.Ink, drawStyle = Stroke(width = 5f * density, join = StrokeJoin.Round)), maxLines = 1, softWrap = false)
-        }
         Text(
             text,
             style = base.copy(color = color),
             maxLines = 1,
             softWrap = false,
             onTextLayout = { if (it.hasVisualOverflow && fs.value > 10f) fs = fs * 0.9f },
+            modifier = if (outlined) Modifier.inkOutline(text, base, 1, false, 2.5f, 0f) else Modifier,
         )
     }
 }
@@ -358,4 +359,40 @@ fun glyphOf(kind: ru.atlas404.androidblock.domain.GroupKind): ImageVector = when
     ru.atlas404.androidblock.domain.GroupKind.SOCIAL -> Glyphs.Social
     ru.atlas404.androidblock.domain.GroupKind.STUDY -> Glyphs.Book
     ru.atlas404.androidblock.domain.GroupKind.CUSTOM -> Glyphs.Star
+}
+
+/**
+ * Тёмная обводка текста «Игрового лобби»: под текстом рисуются его копии цвета чернил, сдвинутые по кругу
+ * на radiusDp (и ещё на dropDp вниз — объём). Обычные глифы из кэша — дёшево даже в окне со стикером;
+ * обводка контуром (Stroke) рисовалась путём на каждом кадре (AB-53).
+ */
+@Composable
+fun Modifier.inkOutline(text: String, style: TextStyle, maxLines: Int, softWrap: Boolean, radiusDp: Float, dropDp: Float): Modifier {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 1)
+    return this.then(
+        Modifier.drawWithCache {
+            val layout = measurer.measure(
+                AnnotatedString(text),
+                style.copy(color = Lobby.Ink, shadow = null),
+                overflow = TextOverflow.Clip,
+                softWrap = softWrap,
+                maxLines = maxLines,
+                constraints = Constraints(maxWidth = size.width.toInt().coerceAtLeast(1)),
+            )
+            val r = radiusDp.dp.toPx()
+            val drop = dropDp.dp.toPx()
+            val steps = 16
+            val offsets = buildList {
+                for (i in 0 until steps) {
+                    val a = 2.0 * Math.PI * i / steps
+                    add(Offset((r * kotlin.math.cos(a)).toFloat(), (r * kotlin.math.sin(a)).toFloat()))
+                }
+                if (drop > 0f) for (i in 0 until steps) {
+                    val a = 2.0 * Math.PI * i / steps
+                    add(Offset((r * kotlin.math.cos(a)).toFloat(), (r * kotlin.math.sin(a)).toFloat() + drop))
+                }
+            }
+            onDrawBehind { offsets.forEach { drawText(layout, topLeft = it) } }
+        },
+    )
 }
