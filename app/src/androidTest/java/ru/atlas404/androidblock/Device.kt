@@ -169,7 +169,12 @@ object Device {
         typeInto(0, pin)
         repeat(4) {
             click("Войти")
-            if (waitUntil(8_000) { ui.findObject(By.text("Войти")) == null }) return
+            // «Войти» сменяется на «Проверяю…» сразу — ждём, когда уйдёт весь экран ввода PIN (первая проверка
+            // после установки на медленном эмуляторе бывает долгой: CI 07.12, S5 застал «Проверяю…»)
+            if (waitUntil(8_000) { ui.findObject(By.text("Войти")) == null }) {
+                if (waitUntil(20_000) { ui.findObject(By.text("Проверяю…")) == null && ui.findObject(By.text("Введите PIN")) == null }) return
+                if (ui.findObject(By.text("Войти")) == null) error("PIN проверяется дольше 20 с: ${describeScreen()}")
+            }
         }
         error("PIN не принят: ${describeScreen()}")
     }
