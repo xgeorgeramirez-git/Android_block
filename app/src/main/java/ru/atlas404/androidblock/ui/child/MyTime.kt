@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package ru.atlas404.androidblock.ui.child
 
 import androidx.compose.foundation.background
@@ -39,6 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.atlas404.androidblock.Graph
@@ -97,7 +102,8 @@ fun MyTimeScreen(onParent: () -> Unit, initialSheet: ChildSheet = ChildSheet.NON
         }
     }
 
-    Box(Modifier.fillMaxSize().lobbyBackground(dim = if (sheet != ChildSheet.NONE) 0.55f else 0f)) {
+    // Метки карточек видны автотестам (S13: «Игры» — только в большой карточке, FB2-1)
+    Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.lobbyBackground(dim = if (sheet != ChildSheet.NONE) 0.55f else 0f)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
@@ -180,7 +186,7 @@ fun PiggyPill(minutes: Int) {
 /** Главная панель: «Игры» (FB2-1, иначе группа, где осталось меньше всего), талисман; ночью — «Сейчас нельзя»; в перерыв — «Перерыв». */
 @Composable
 private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
-    Box(Modifier.fillMaxWidth().lobbyPanel(Lobby.PanelMain, Lobby.PanelMainHi, 24.dp).padding(14.dp)) {
+    Box(Modifier.fillMaxWidth().testTag("hero-${closest?.group?.kind ?: "none"}").lobbyPanel(Lobby.PanelMain, Lobby.PanelMainHi, 24.dp).padding(14.dp)) {
         val night = s.nightUntil
         val brk = s.breakUntilMs
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -238,7 +244,7 @@ private fun fractionLeft(g: GroupToday): Float = if (g.givenMin <= 0) 0f else (g
 @Composable
 private fun GroupCard(g: GroupToday) {
     val c = colorsOf(g.group.kind)
-    Column(Modifier.fillMaxWidth().lobbyPanel(radius = 18.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("card-${g.group.kind}").lobbyPanel(radius = 18.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlyphBadge(glyphOf(g.group.kind), c.badge)
             Column(Modifier.weight(1f)) {

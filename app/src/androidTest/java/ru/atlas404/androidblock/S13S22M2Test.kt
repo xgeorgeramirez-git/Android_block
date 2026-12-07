@@ -107,8 +107,11 @@ class S13S22M2Test {
         assertEquals("093", s.mascot)
         assertTrue("нет «20 мин»: ${Device.describeScreen()}", Device.waitText("20\u00A0мин", 5_000))
         // FB2-1: «Игры» — большой карточкой и только один раз; «Соцсети» — один раз в списке
-        assertEquals("«Игры» не один раз: ${Device.describeScreen()}", 1, Device.ui.findObjects(androidx.test.uiautomator.By.text("Игры")).size)
-        assertEquals("«Соцсети» не один раз: ${Device.describeScreen()}", 1, Device.ui.findObjects(androidx.test.uiautomator.By.text("Соцсети")).size)
+        // (по меткам карточек: «Игры» есть ещё в «Моих правилах» ниже — это не повтор карточки)
+        fun by(tag: String) = androidx.test.uiautomator.By.res(tag)
+        assertEquals("нет большой карточки «Игры»", 1, Device.ui.findObjects(by("hero-GAMES")).size)
+        assertEquals("«Игры» повторяются в списке", 0, Device.ui.findObjects(by("card-GAMES")).size)
+        assertEquals("«Соцсети» не один раз в списке", 1, Device.ui.findObjects(by("card-SOCIAL")).size)
         Device.toParentPin()
         assertTrue("«Настройки (родитель)» не ведут к PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN", 5_000))
     }
