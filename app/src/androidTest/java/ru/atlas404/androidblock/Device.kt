@@ -180,6 +180,18 @@ object Device {
 
     fun screenshot(name: String) {
         val dir = java.io.File(context.getExternalFilesDir(null), "screens").apply { mkdirs() }
-        ui.takeScreenshot(java.io.File(dir, "$name.png"))
+        val file = java.io.File(dir, "$name.png")
+        ui.takeScreenshot(file)
+        // AB-8: файлы с устройства из CI не забрать — уменьшенный снимок идёт в logcat (тег ABSHOT) кусками
+        runCatching {
+            val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return
+            val w = 360
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp, w, bmp.height * w / bmp.width, true)
+            val out = java.io.ByteArrayOutputStream()
+            small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, out)
+            val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            val parts = b64.chunked(3000)
+            parts.forEachIndexed { i, c -> android.util.Log.i("ABSHOT", "$name|$i|${parts.size}|$c") }
+        }
     }
 }

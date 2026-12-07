@@ -159,9 +159,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             adb shell settings put global hide_error_dialogs 1 || true
+            adb logcat -G 16M || true
             sleep 20
             ./gradlew --no-daemon connectedDebugAndroidTest || (echo FAILED > e2e-failed.txt)
-            adb logcat -d -s ABMETRIC:I || true
+            adb logcat -d -s ABMETRIC:I ABSHOT:I || true
             test ! -f e2e-failed.txt
 
       - name: Сводка S-сценариев
