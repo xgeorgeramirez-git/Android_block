@@ -78,7 +78,8 @@ fun StatusBarIcons(dark: Boolean) {
     if (view.isInEditMode) return
     androidx.compose.runtime.SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
-        androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = dark
+        val c = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        if (c.isAppearanceLightStatusBars != dark) c.isAppearanceLightStatusBars = dark
     }
 }
 

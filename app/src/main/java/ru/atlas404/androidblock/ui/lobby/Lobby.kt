@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -311,7 +312,8 @@ fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Bool
             }
         }
     }
-    LottieAnimation(composition, progress = { progress }, modifier = modifier.size(size))
+    // Свой слой: кадр стикера перерисовывает только стикер, а не крупный текст с обводкой рядом (AB-52)
+    LottieAnimation(composition, progress = { progress }, modifier = modifier.size(size).graphicsLayer())
 }
 
 /** Плитка таймера (перерыв): светлая, тёмные цифры одинаковой ширины. */

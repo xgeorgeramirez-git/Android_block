@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -276,7 +277,7 @@ private fun LobbyBlock(
             }
             Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (closing) {
-                    CircularProgressIndicator(color = Color(0xFFFFE066), trackColor = Color.White.copy(alpha = 0.25f), strokeWidth = 6.dp, modifier = Modifier.size(54.dp))
+                    CircularProgressIndicator(color = Color(0xFFFFE066), trackColor = Color.White.copy(alpha = 0.25f), strokeWidth = 6.dp, modifier = Modifier.size(54.dp).graphicsLayer())
                     OutlinedText("Закрываю приложение…", 20.sp, align = TextAlign.Center)
                     LobbyText("Подожди пару секунд", 15.sp, align = TextAlign.Center)
                 } else {
@@ -306,7 +307,7 @@ private fun BreakTimer(untilMs: Long, actions: OverlayActions) {
     } else {
         Quad(left / 60, left % 60, "минуты", "секунды")
     }
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.graphicsLayer(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TimerTile("%02d".format(big.coerceAtMost(99)), bigLabel)
         OutlinedText(":", 44.sp, modifier = Modifier.padding(top = 14.dp))
         TimerTile("%02d".format(small), smallLabel)
