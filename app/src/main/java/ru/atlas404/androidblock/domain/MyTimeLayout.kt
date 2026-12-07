@@ -7,6 +7,13 @@ package ru.atlas404.androidblock.domain
  * ([heroIsGroup] = false), в списке все группы.
  */
 data class MyTimeLayout(val hero: GroupToday?, val list: List<GroupToday>) {
+    /** Талисман (FB2-3): по группе в большой карточке — с градацией Mascot; ночью — 104; без карточки-группы — по всем. */
+    fun mascot(nightActive: Boolean): String = when {
+        nightActive -> Mascot.of(emptyList(), true)
+        hero != null -> Mascot.of(listOf(hero), false)
+        else -> Mascot.of(list, false)
+    }
+
     companion object {
         private val ORDER = listOf(GroupKind.GAMES, GroupKind.SOCIAL, GroupKind.STUDY, GroupKind.CUSTOM)
 

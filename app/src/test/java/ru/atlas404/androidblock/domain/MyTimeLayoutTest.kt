@@ -49,4 +49,26 @@ class MyTimeLayoutTest {
         assertNull(l.hero)
         assertEquals(emptyList<GroupToday>(), l.list)
     }
+
+    /**
+     * FB2-3 (07.12.2026, Meizu): «Игры» 0 мин, а талисман улыбается — он смотрел на «Соцсети» (30 мин).
+     * Талисман — по группе в большой карточке, с градацией 033 > 1 ч, 093 15–60 мин, 031 < 15 мин, 048 вышло.
+     */
+    @Test
+    fun mascotFollowsHeroGroupWithGradation() {
+        fun m(gamesUsed: Int) = MyTimeLayout.of(listOf(t(games, 90, gamesUsed), t(social, 30)), heroIsGroup = true).mascot(nightActive = false)
+        assertEquals("048", m(90))
+        assertEquals("048", m(107))
+        assertEquals("031", m(80))
+        assertEquals("093", m(60))
+        assertEquals("033", m(0))
+    }
+
+    @Test
+    fun mascotNightAndClosedToday() {
+        val night = MyTimeLayout.of(listOf(t(games, 90)), heroIsGroup = false)
+        assertEquals("104", night.mascot(nightActive = true))
+        val closed = MyTimeLayout.of(listOf(t(games, 0), t(social, 30)), heroIsGroup = true)
+        assertEquals("048", closed.mascot(nightActive = false))
+    }
 }

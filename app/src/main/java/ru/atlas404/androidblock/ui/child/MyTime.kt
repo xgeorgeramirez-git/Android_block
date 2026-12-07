@@ -51,7 +51,6 @@ import ru.atlas404.androidblock.control.PinDots
 import ru.atlas404.androidblock.control.TodayState
 import ru.atlas404.androidblock.data.PinResult
 import ru.atlas404.androidblock.domain.GroupToday
-import ru.atlas404.androidblock.domain.Mascot
 import ru.atlas404.androidblock.domain.MyTimeLayout
 import ru.atlas404.androidblock.domain.NightInterval
 import ru.atlas404.androidblock.domain.Piggy
@@ -112,7 +111,7 @@ fun MyTimeScreen(onParent: () -> Unit, initialSheet: ChildSheet = ChildSheet.NON
                 }
                 // FB2-1: большая карточка — «Игры», под ней остальные группы без повтора
                 val layout = MyTimeLayout.of(s.groups.map { it.today }, heroIsGroup = s.nightUntil == null && s.breakUntilMs == null)
-                Hero(s, layout.hero)
+                Hero(s, layout.hero, layout.mascot(s.nightUntil != null))
                 layout.list.forEach { GroupCard(it) }
                 NightBreakRow(s)
                 Box(Modifier.onGloballyPositioned { rulesY = it.positionInParent().y.toInt() }) { MyRules(s) }
@@ -154,7 +153,9 @@ private fun Header(s: TodayState) {
         ) { OutlinedText(name.take(1).uppercase().ifEmpty { "★" }, 22.sp) }
         Column(Modifier.weight(1f)) {
             OutlinedText(if (name.isEmpty()) "Привет!" else "Привет, $name!", 23.sp, maxLines = 2)
-            val date = s.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", RU)).replaceFirstChar { it.titlecase(RU) }
+            // FB2-4: день недели и дата — на двух строках («Понедельник» / «7 декабря»), а не перенос посреди
+            val weekday = s.date.format(DateTimeFormatter.ofPattern("EEEE", RU)).replaceFirstChar { it.titlecase(RU) }
+            val date = weekday + "\n" + s.date.format(DateTimeFormatter.ofPattern("d MMMM", RU))
             LobbyText(date, 14.sp)
         }
         PiggyPill(s.piggy)
@@ -178,7 +179,7 @@ fun PiggyPill(minutes: Int) {
 
 /** Главная панель: «Игры» (FB2-1, иначе группа, где осталось меньше всего), талисман; ночью — «Сейчас нельзя»; в перерыв — «Перерыв». */
 @Composable
-private fun Hero(s: TodayState, closest: GroupToday?) {
+private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
     Box(Modifier.fillMaxWidth().lobbyPanel(Lobby.PanelMain, Lobby.PanelMainHi, 24.dp).padding(14.dp)) {
         val night = s.nightUntil
         val brk = s.breakUntilMs
@@ -214,8 +215,8 @@ private fun Hero(s: TodayState, closest: GroupToday?) {
                     else -> OutlinedText("Сегодня без ограничений", 26.sp)
                 }
             }
-            // Талисман — по группе в большой карточке (иначе грустил бы о «Соцсетях» рядом с «Играми»)
-            Sticker(if (closest != null && night == null && brk == null) Mascot.of(listOf(closest), false) else s.mascot, 104.dp)
+            // Талисман — по группе в большой карточке, с градацией (FB2-3)
+            Sticker(mascot, 104.dp)
         }
     }
 }
