@@ -45,6 +45,8 @@ class BlockAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Graph.init(this)
+        ForegroundLog.init(this)
+        current = this
         overlay = BlockOverlay(
             this,
             onButton = {
@@ -226,6 +228,10 @@ class BlockAccessibilityService : AccessibilityService() {
                 "$type: ${event.packageName} / ${event.className}",
                 runCatching { rootInActiveWindow }.getOrNull(),
             )
+        }
+        // FB2-7: какое приложение на экране — для учёта рабочих приложений, которых не видит статистика
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            ForegroundLog.observe(activeAppPackage())
         }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -797,6 +803,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
+        if (current === this) current = null
         ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_UNBIND, "служба контроля отключена системой")
         if (::overlay.isInitialized) overlay.hide()
         if (::plaques.isInitialized) { plaques.hidePlaque(); plaques.hideMessage() }
@@ -820,6 +827,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         connected = false
+        if (current === this) current = null
         cleanupActive = false
         if (::overlay.isInitialized) overlay.destroy()
         if (::plaques.isInitialized) plaques.destroy()
@@ -828,6 +836,11 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        @Volatile private var current: BlockAccessibilityService? = null
+
+        /** Приложение с активным окном на экране (FB2-7) — двигатель сверяет журнал наблюдений на каждом тике. */
+        fun foregroundNow(): String? = current?.activeAppPackage()
+
         private const val QUIET_MS = 2_500L
         private const val POLL_MS = 1_500L
         private const val GUARD_SETTLE_MS = 700L

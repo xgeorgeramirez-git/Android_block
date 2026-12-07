@@ -171,7 +171,8 @@ private fun AppsTab(vm: AppViewModel, snackbar: SnackbarHostState) {
                     app = app,
                     status = statusOf(rule, engine.groups),
                     isNew = app.packageName in newApps,
-                    groups = if (app.place == ru.atlas404.androidblock.domain.AppPlace.WORK) emptyList() else engine.groups.map { it.today.group },
+                    // FB2-7: и рабочие приложения — в группы (время считается по окну на экране)
+                    groups = engine.groups.map { it.today.group },
                     isProtected = app.packageName in protectedApps,
                     onPick = { choice ->
                         vm.setAppStatus(app, choice)

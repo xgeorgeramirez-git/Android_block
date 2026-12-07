@@ -47,6 +47,7 @@ import ru.atlas404.androidblock.domain.TimeLedger
 import ru.atlas404.androidblock.domain.TimeText
 import ru.atlas404.androidblock.domain.TrustedClock
 import ru.atlas404.androidblock.domain.UsageFold
+import ru.atlas404.androidblock.domain.WorkUsage
 import ru.atlas404.androidblock.domain.Verdict
 import ru.atlas404.androidblock.domain.VerdictInput
 import ru.atlas404.androidblock.domain.Verdicts
@@ -153,6 +154,7 @@ object ControlEngine {
             app = context.applicationContext
             usage = UsageSource(app)
         }
+        ForegroundLog.init(app)
         refreshSystem()
         scope.launch { Graph.rules.observeAll().collect { m -> rules = m; blocked = m.values.filter { it.status == AppStatus.BLOCKED }.map { it.packageName }.toSet(); poke() } }
         scope.launch { Graph.groups.observe().collect { poke() } }
@@ -186,12 +188,20 @@ object ControlEngine {
         val snap = SystemPackages.snapshot(app)
         protectedPkgs = snap.protected
         ignorePkgs = snap.launchers + app.packageName + "com.android.systemui"
+        // FB2-7: приложения только из рабочего профиля — их время берётся из наблюдения окна (ForegroundLog)
+        val apps = runCatching { SystemPackages.launchableApps(app) }.getOrDefault(emptyList())
+        workOnlyPkgs = apps.filter { it.place == ru.atlas404.androidblock.domain.AppPlace.WORK }.map { it.packageName }.toSet()
+        bothPkgs = apps.filter { it.place == ru.atlas404.androidblock.domain.AppPlace.BOTH }.map { it.packageName }.toSet()
     }
+
+    @Volatile private var workOnlyPkgs: Set<String> = emptySet()
+    @Volatile private var bothPkgs: Set<String> = emptySet()
 
     private fun registerReceivers() {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 when (i.action) {
+                    Intent.ACTION_SCREEN_OFF -> ForegroundLog.screenOff()
                     Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_DATE_CHANGED -> fold = null
                     Intent.ACTION_PACKAGE_ADDED -> {
                         val pkg = i.data?.schemeSpecificPart
@@ -304,7 +314,17 @@ object ControlEngine {
             liveFg = live.currentPkg
             if (screenOn) lastScreenOnWall = wall
             val exclude = synchronized(overlayIntervals) { overlayIntervals.toList() + listOfNotNull(overlayStart?.let { it..wall }) }
-            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(live, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
+            val statsIntervals = UsageFold.intervals(live, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
+            // FB2-7: рабочие приложения — по наблюдению окна службой спецвозможностей (статистика их не видит)
+            val work = workOnlyPkgs
+            val both = bothPkgs
+            val merged = if (work.isEmpty() && both.isEmpty()) statsIntervals else {
+                if (screenOn) ForegroundLog.observe(BlockAccessibilityService.foregroundNow(), wall)
+                val seen = UsageFold.feed(UsageFold.start(f.fromMs), ForegroundLog.events(f.fromMs - 24 * 3_600_000L, wall + 1_000), ignorePkgs, lastAliveWall)
+                if (seen.currentPkg != null && seen.currentPkg in work) liveFg = seen.currentPkg
+                WorkUsage.merge(statsIntervals, UsageFold.intervals(seen, wall, screenOn, exclude, offSinceMs = lastScreenOnWall), work, both)
+            }
+            intervals = intervalsOverride?.invoke() ?: merged
             val fresh = UsageFold.secondsByPackage(intervals)
             ledger = if (!ledgerFromSaved) {
                 ledgerFromSaved = true
