@@ -248,6 +248,19 @@ class S13S22M2Test {
         Thread.sleep(70_000)
         val after = used()
         Device.metric("S21: учёт ${before} → ${after} с; доступ=${ControlEngine.state.value.accountingOn}; на экране=${Device.ui.currentPackageName}")
+        if (after - before < 60) {
+            // Диагностика: что система записала за последние 3 минуты (запуски, экран, блокировка экрана)
+            val usm = Device.context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+            val now = System.currentTimeMillis()
+            val ev = usm.queryEvents(now - 180_000, now + 1_000)
+            val e = android.app.usage.UsageEvents.Event()
+            val lines = ArrayList<String>()
+            while (ev.hasNextEvent() && ev.getNextEvent(e)) {
+                if (e.eventType in setOf(1, 2, 23, 15, 16, 17, 18, 26, 27)) lines += "${(e.timeStamp - now) / 1000}с:${e.eventType}:${e.packageName.substringAfterLast('.')}"
+            }
+            val src = ru.atlas404.androidblock.control.UsageSource(Device.context)
+            Device.metric("S21 диагностика: экран=${src.screenOn()}; события=${lines.takeLast(40)}")
+        }
         assertTrue("учёт не вырос на минуту: $before → $after", after - before >= 60)
         Device.shell("input keyevent KEYCODE_SLEEP")
         Thread.sleep(60_000)
