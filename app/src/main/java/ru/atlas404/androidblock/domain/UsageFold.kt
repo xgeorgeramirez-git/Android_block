@@ -27,6 +27,8 @@ data class FoldState(
     val closed: List<Interval> = emptyList(),
     val cursorTs: Long = Long.MIN_VALUE,
     val cursorKeys: Set<String> = emptySet(),
+    /** Окна, поставленные на паузу и ещё не остановленные, по пакетам: их «остановлено» не обрывает новое окно (AB-56). */
+    val pendingPauses: Map<String, Int> = emptyMap(),
 )
 
 /**
@@ -47,6 +49,7 @@ object UsageFold {
         val closed = s.closed.toMutableList()
         var cursorTs = s.cursorTs
         var keys = s.cursorKeys
+        val pending = s.pendingPauses.toMutableMap()
 
         fun close(at: Long) {
             val p = pkg ?: return
@@ -73,14 +76,26 @@ object UsageFold {
                         start = e.ts
                     }
                 }
-                UsageEventType.PAUSED, UsageEventType.STOPPED -> if (e.pkg != null && e.pkg == pkg) close(e.ts)
+                UsageEventType.PAUSED -> if (e.pkg != null) {
+                    pending[e.pkg] = (pending[e.pkg] ?: 0) + 1
+                    if (e.pkg == pkg) close(e.ts)
+                }
+                // «Остановлено» окна, которое уже на паузе, — это старое окно (повторный запуск): текущее не трогаем
+                UsageEventType.STOPPED -> if (e.pkg != null) {
+                    val n = pending[e.pkg] ?: 0
+                    if (n > 0) {
+                        if (n == 1) pending.remove(e.pkg) else pending[e.pkg] = n - 1
+                    } else if (e.pkg == pkg) {
+                        close(e.ts)
+                    }
+                }
                 UsageEventType.SCREEN_OFF, UsageEventType.KEYGUARD_SHOWN, UsageEventType.SHUTDOWN -> close(e.ts)
                 // Включение без выключения (села батарея): время, пока телефон был выключен, не считается
                 UsageEventType.STARTUP -> close(minOf(e.ts, maxOf(prevTs, lastAliveMs)))
                 else -> Unit
             }
         }
-        return FoldState(s.fromMs, pkg, if (pkg == null) 0 else start, closed, cursorTs, keys)
+        return FoldState(s.fromMs, pkg, if (pkg == null) 0 else start, closed, cursorTs, keys, pending)
     }
 
     /**

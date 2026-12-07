@@ -61,6 +61,31 @@ class UsageFoldTest {
         assertEquals(mapOf(roblox to 300L), seconds(events, "10:40:00"))
     }
 
+    /**
+     * AB-56 (CI 07.12, API 34, S21): повторный запуск того же приложения — старое окно «пауза», новое «открыто»,
+     * а «остановлено» старого окна приходит уже после открытия нового. Время нового окна не должно обрываться.
+     */
+    @Test
+    fun relaunchOldActivityStoppedAfterNewResumedKeepsCounting() {
+        val events = listOf(
+            ev("10:00:00", T.RESUMED, roblox),
+            ev("10:00:01", T.PAUSED, roblox),
+            ev("10:00:01", T.RESUMED, roblox),
+            ev("10:00:02", T.STOPPED, roblox),
+        )
+        assertEquals(mapOf(roblox to 71L), seconds(events, "10:01:11"))
+    }
+
+    /** То же, когда пачки событий приходят по частям (курсор между «пауза» и «остановлено»). */
+    @Test
+    fun relaunchStoppedInNextBatchKeepsCounting() {
+        val first = listOf(ev("10:00:00", T.RESUMED, roblox), ev("10:00:01", T.PAUSED, roblox), ev("10:00:01", T.RESUMED, roblox))
+        var st = UsageFold.feed(UsageFold.start(ms("2026-12-08T00:00:00")), first, emptySet())
+        st = UsageFold.feed(st, listOf(ev("10:00:02", T.STOPPED, roblox)), emptySet())
+        val sec = UsageFold.secondsByPackage(UsageFold.intervals(st, ms("2026-12-08T10:01:11"), true, emptyList()))
+        assertEquals(mapOf(roblox to 71L), sec)
+    }
+
     @Test
     fun g7CalculatorAndStudyCountedOnlyInThemselves() {
         val events = listOf(
