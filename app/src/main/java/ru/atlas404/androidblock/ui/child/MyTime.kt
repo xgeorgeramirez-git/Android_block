@@ -151,7 +151,7 @@ private fun Header(s: TodayState) {
         Column(Modifier.weight(1f)) {
             OutlinedText(if (name.isEmpty()) "Привет!" else "Привет, $name!", 23.sp, maxLines = 2)
             val date = s.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", RU)).replaceFirstChar { it.titlecase(RU) }
-            LobbyText(date, 13.sp)
+            LobbyText(date, 14.sp)
         }
         PiggyPill(s.piggy)
     }
@@ -166,7 +166,7 @@ fun PiggyPill(minutes: Int) {
     ) {
         Coin(32.dp)
         Column {
-            LobbyText("В копилке", 13.sp)
+            LobbyText("В копилке", 14.sp)
             OutlinedText(TimeText.minutes(minutes), 17.sp, color = Lobby.Gold)
         }
     }
@@ -235,7 +235,7 @@ private fun GroupCard(g: GroupToday) {
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                LobbyText("осталось", 13.sp)
+                LobbyText("осталось", 14.sp)
                 OutlinedText(if (g.closedToday) "нельзя" else TimeText.seconds(g.remainingSec), 22.sp, color = c.light)
             }
         }

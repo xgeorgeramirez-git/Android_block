@@ -226,6 +226,9 @@ object ControlEngine {
         }
     }
 
+    /** Сколько ждать, пока события «Статистики использования» отстоятся (могут записываться не по порядку). */
+    private const val SETTLE_MS = 15_000L
+
     private fun wallNow(): Long = nowOverride?.invoke() ?: System.currentTimeMillis()
 
     /** Текущее время в той же шкале, что breakUntilMs/nightUntil (для таймеров окна). */
@@ -286,12 +289,19 @@ object ControlEngine {
                 foldBuiltAt = elapsed
             }
             // События — с суток раньше начала дня: игра, открытая до полуночи, видна в новом дне (G4, ревью M2, п. 2)
+            // Система пишет события не строго по времени: «приложение открыто» может появиться в базе позже более
+            // свежего события другого источника — курсор уже ушёл вперёд, и запуск терялся до пересборки (CI 07.12, S21,
+            // AB-55). Поэтому в свёртку насовсем идут только «отстоявшиеся» события (старше SETTLE_MS), а хвост
+            // последних секунд каждый тик перечитывается заново поверх неё.
             val from = if (f.cursorTs == Long.MIN_VALUE) fromWall - 24 * 3_600_000L else f.cursorTs
-            f = UsageFold.feed(f, usage.events(from, wall + 1_000), ignorePkgs, lastAliveWall)
+            val settledTo = wall - SETTLE_MS
+            if (settledTo > from) f = UsageFold.feed(f, usage.events(from, settledTo), ignorePkgs, lastAliveWall)
             fold = f
+            val tailFrom = if (f.cursorTs == Long.MIN_VALUE) from else f.cursorTs
+            val live = UsageFold.feed(f, usage.events(tailFrom, wall + 1_000), ignorePkgs, lastAliveWall)
             if (screenOn) lastScreenOnWall = wall
             val exclude = synchronized(overlayIntervals) { overlayIntervals.toList() + listOfNotNull(overlayStart?.let { it..wall }) }
-            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(f, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
+            intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(live, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
             val fresh = UsageFold.secondsByPackage(intervals)
             ledger = if (!ledgerFromSaved) {
                 ledgerFromSaved = true

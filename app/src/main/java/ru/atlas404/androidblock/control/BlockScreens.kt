@@ -369,7 +369,7 @@ private fun PiggySheet(info: BlockInfo, onCancel: () -> Unit, onTake: suspend (I
             }
         }
         val disabled = options.firstOrNull { !it.second }
-        if (disabled != null) LobbyText("${disabled.first} мин нельзя: в копилке ${TimeText.minutes(info.piggyBalance)}", 13.sp)
+        if (disabled != null) LobbyText("${disabled.first} мин нельзя: в копилке ${TimeText.minutes(info.piggyBalance)}", 14.sp)
         if (amount > 0) {
             Column(Modifier.fillMaxWidth().lobbyPanel(Color(0xFF0E1F66), radius = 18.dp).padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 OutlinedText("Взять ${TimeText.minutes(amount)} в «${info.groupName}»?", 19.sp, align = TextAlign.Center)

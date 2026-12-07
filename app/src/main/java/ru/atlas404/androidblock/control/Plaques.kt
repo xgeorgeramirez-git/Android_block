@@ -111,7 +111,15 @@ class Plaques(private val service: AccessibilityService) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
-        )
+        ).apply {
+            // Тёмный фон сообщения — и под строкой состояния (как окно блокировки); от панели навигации — отступ
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                fitInsetsTypes = android.view.WindowInsets.Type.navigationBars()
+            }
+        }
         runCatching { wm.addView(messageView, lp) }.onSuccess { messageRoot = messageView; messageVisible = true }
     }
 

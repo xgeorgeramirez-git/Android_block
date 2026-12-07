@@ -137,6 +137,11 @@ object Device {
             if (waitText("Настройки (родитель)", 10_000)) runCatching { click("Настройки (родитель)") }
             if (waitText("Введите PIN", 5_000)) return
         }
+        // Диагностика: где ссылка и какие окна поверх (касание не дошло — что его перехватило)
+        val link = runCatching { ui.findObject(By.text("Настройки (родитель)"))?.visibleBounds?.toShortString() }.getOrNull()
+        val wins = shell("dumpsys window windows").lineSequence()
+            .filter { "Window #" in it || "mFrame=" in it || "isVisible=" in it }.take(60).joinToString(" | ") { it.trim().take(140) }
+        metric("toParentPin: не открылся ввод PIN; ссылка=$link; окна: $wins")
     }
 
     /** Нажать и дождаться текста следующего экрана; касание повторяется до трёх раз (AB-18). */

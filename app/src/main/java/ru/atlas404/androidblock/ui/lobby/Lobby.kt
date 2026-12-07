@@ -379,7 +379,8 @@ fun Modifier.inkOutline(text: String, style: TextStyle, maxLines: Int, softWrap:
                 overflow = TextOverflow.Clip,
                 softWrap = softWrap,
                 maxLines = maxLines,
-                constraints = Constraints(maxWidth = size.width.toInt().coerceAtLeast(1)),
+                // та же ширина, что у самого текста (fillMaxWidth задаёт её жёстко): иначе строка по центру уезжала влево и двоилась
+                constraints = Constraints.fixedWidth(size.width.toInt().coerceAtLeast(1)),
             )
             val r = radiusDp.dp.toPx()
             val drop = dropDp.dp.toPx()
