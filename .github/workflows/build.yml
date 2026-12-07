@@ -162,7 +162,7 @@ jobs:
             adb logcat -G 16M || true
             sleep 20
             ./gradlew --no-daemon connectedDebugAndroidTest || (echo FAILED > e2e-failed.txt)
-            adb logcat -d -s ABMETRIC:I ABSHOT:I || true
+            timeout 120 adb logcat -d -s ABMETRIC:I ABSHOT:I || true
             test ! -f e2e-failed.txt
 
       - name: Сводка S-сценариев

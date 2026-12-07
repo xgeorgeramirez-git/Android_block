@@ -100,7 +100,8 @@ interface OverlayActions {
     fun ok()
     fun enterGuardPin()
     suspend fun checkPin(pin: String): PinResult
-    suspend fun addTime(info: BlockInfo, minutes: Int)
+    /** false — бонус не записан (окно не пишет «Добавлено»). */
+    suspend fun addTime(info: BlockInfo, minutes: Int): Boolean
     /** null — взято; иначе — почему нельзя. */
     suspend fun takePiggy(info: BlockInfo, minutes: Int): String?
     suspend fun waiveNight()
@@ -455,8 +456,7 @@ private fun PinSheet(mode: Sheet, info: BlockInfo, actions: OverlayActions, onCa
             ) {
                 check {
                     if (mode == Sheet.PIN_ADD) {
-                        actions.addTime(info, amount)
-                        onDone("Добавлено ${TimeText.minuteWord(amount)}")
+                        if (actions.addTime(info, amount)) onDone("Добавлено ${TimeText.minuteWord(amount)}") else error = "Не получилось добавить время"
                     } else {
                         unlocked = true
                     }

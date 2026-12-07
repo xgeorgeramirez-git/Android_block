@@ -158,7 +158,8 @@ object ControlEngine {
         scope.launch { Graph.groups.observe().collect { poke() } }
         registerReceivers()
         loop = scope.launch {
-            Graph.groups.ensureDefaults()
+            // Сбой здесь не должен остановить двигатель до перезапуска процесса (ревью M2, круг 2)
+            runCatching { Graph.groups.ensureDefaults() }
             while (true) {
                 val next = runCatching { lock.withLock { tick() } }.onFailure {
                     ru.atlas404.androidblock.DebugLog.i("двигатель: сбой пересчёта $it")
@@ -239,6 +240,8 @@ object ControlEngine {
         if (anchor == null) {
             anchor = decodeAnchor(m2.get(M2Settings.CLOCK_ANCHOR))
             lastAliveWall = anchor?.wallMs ?: Long.MIN_VALUE
+            // Процесс запущен при погашенном экране: открытое приложение считаем до последней известной точки
+            if (lastScreenOnWall == null) lastScreenOnWall = anchor?.wallMs
         }
         val boot = runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
         val step = if (nowOverride != null) {
@@ -273,7 +276,9 @@ object ControlEngine {
         var intervals: List<Interval> = emptyList()
         if (access && usageOverride == null) {
             var f = fold
-            if (f == null || f.fromMs != fromWall || elapsed - foldBuiltAt > 10 * 60_000L) {
+            // Пересобирать только при настоящем сдвиге начала дня (перевод часов, новый день), а не из-за миллисекунд
+            // расхождения настенных и монотонных часов — иначе полная перестройка шла каждые 5 с (CI 07.12, NFR-3)
+            if (f == null || kotlin.math.abs(f.fromMs - fromWall) >= TrustedClock.JUMP_MS || elapsed - foldBuiltAt > 10 * 60_000L) {
                 f = UsageFold.start(fromWall)
                 foldBuiltAt = elapsed
             }
@@ -338,7 +343,7 @@ object ControlEngine {
         val restrictedPkgs = pkgToGroup.filter { (_, gid) -> groupsAll.firstOrNull { it.def.id == gid }?.def?.restricted == true }.keys
         val playIntervals = intervals.filter { it.pkg in restrictedPkgs }
         val endedEarly = st.breakEndedEarly.split(',').mapNotNull { it.toLongOrNull() }
-        val br = BreakPlan.compute(playIntervals, fromWall, wall, cfg, endedEarly)
+        val br = BreakPlan.compute(playIntervals, fold?.fromMs ?: fromWall, wall, cfg, endedEarly)
         val breakUntil = br.activeUntilMs?.takeIf { it > wall }
 
         val fg = EngineTestHook.foreground?.invoke() ?: if (screenOn) fold?.currentPkg else null
@@ -604,7 +609,7 @@ object ControlEngine {
     private fun warn(w: Warning, g: GroupToday, s: TodayState) {
         Graph.events.let { log -> scope.launch { log.add(EventType.LIMIT, "предупреждение: ${w.kind} ${w.thresholdMin} мин (${g.group.name})") } }
         if (w.thresholdMin == 1) {
-            _events.tryEmit(EngineEvent.LastMinute(w, g.group.name, w.kind == WarnKind.LIMIT && g.group.restricted && s.piggy > 0 && s.nightUntil == null && s.breakUntilMs == null))
+            _events.tryEmit(EngineEvent.LastMinute(w, g.group.name, w.kind == WarnKind.LIMIT && g.group.restricted && g.limitMin > 0 && s.piggy > 0 && s.nightUntil == null && s.breakUntilMs == null))
             return
         }
         val text = when (w.kind) {

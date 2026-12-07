@@ -84,6 +84,13 @@ class S2BlockTest {
             assertEquals("карточка запрещённого осталась в недавних", 0, recents)
         } else {
             assertTrue("карточка не убрана, а запасной путь «Остановить» не запускался: $result", fallback != null)
+            // B-15: проверяем результат «Остановить», а не только запуск: приложение остановлено или уже было
+            // остановлено; иначе — честная причина в журнале (прервано / чужие кнопки), но не «тишина»
+            val f = fallback!!
+            assertTrue("«Остановить» без итога: $f", f.contains("остановлено") || f.contains("прервано") || f.contains("не нажимаю"))
+            if (f.endsWith(": остановлено") || f.endsWith(": уже остановлено")) {
+                assertTrue("после «Остановить» приложение живо: ${Device.packageState(contacts)}", "stopped=true" in Device.shell("dumpsys package $contacts"))
+            }
         }
         assertTrue("окно блокировки пропало во время уборки", BlockOverlay.visible)
         assertNotEquals("после уборки на экране запрещённое", contacts, Device.ui.currentPackageName)

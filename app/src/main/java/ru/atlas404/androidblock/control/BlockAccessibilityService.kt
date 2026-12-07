@@ -146,9 +146,8 @@ class BlockAccessibilityService : AccessibilityService() {
     /** Действия окна по времени (FR-15): PIN родителя, бонус, копилка, снять запрет, закончить перерыв. */
     private val limitHandler = object : LimitHandler {
         override suspend fun checkPin(pin: String) = Graph.security.checkPin(pin)
-        override suspend fun addTime(info: BlockInfo, minutes: Int) {
-            info.groupId?.let { ControlEngine.addBonus(it, minutes) }
-        }
+        override suspend fun addTime(info: BlockInfo, minutes: Int): Boolean =
+            info.groupId?.let { ControlEngine.addBonus(it, minutes) } ?: false
         override suspend fun takePiggy(info: BlockInfo, minutes: Int): String? =
             info.groupId?.let { ControlEngine.takePiggy(it, minutes) } ?: "Нет такой группы"
         override suspend fun waiveNight() = ControlEngine.waiveNight()

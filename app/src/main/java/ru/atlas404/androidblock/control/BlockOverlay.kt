@@ -14,7 +14,7 @@ import ru.atlas404.androidblock.data.PinResult
 /** Что окно умеет делать по причинам времени (M2): реализует служба через двигатель. */
 interface LimitHandler {
     suspend fun checkPin(pin: String): PinResult
-    suspend fun addTime(info: BlockInfo, minutes: Int)
+    suspend fun addTime(info: BlockInfo, minutes: Int): Boolean
     suspend fun takePiggy(info: BlockInfo, minutes: Int): String?
     suspend fun waiveNight()
     suspend fun parentModeOn()
@@ -58,7 +58,7 @@ class BlockOverlay(
             onEnterPin()
         }
         override suspend fun checkPin(pin: String): PinResult = limit?.checkPin(pin) ?: PinResult.Wrong(0, 0)
-        override suspend fun addTime(info: BlockInfo, minutes: Int) { limit?.addTime(info, minutes) }
+        override suspend fun addTime(info: BlockInfo, minutes: Int): Boolean = limit?.addTime(info, minutes) ?: false
         override suspend fun takePiggy(info: BlockInfo, minutes: Int): String? = limit?.takePiggy(info, minutes) ?: "Не получилось"
         override suspend fun waiveNight() { limit?.waiveNight() }
         override suspend fun parentModeOn() { limit?.parentModeOn() }
