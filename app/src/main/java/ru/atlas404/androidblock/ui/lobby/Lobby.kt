@@ -295,7 +295,9 @@ fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Bool
     val json = remember(code) { StickerCache.json(ctx, code) } ?: return
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(json), cacheKey = "sticker-$code")
     var progress by remember(code) { mutableStateOf(0f) }
-    if (animate) {
+    // «Убрать анимацию» в настройках телефона (и CI, где анимации выключены) — стикер стоит на месте,
+    // как было с animateLottieCompositionAsState; без этой проверки эмулятор Android 14 в CI падал (AB-54)
+    if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
         // Экономная анимация (AB-33, CI 07.12): 15 кадров в секунду и несколько кругов, а не 60 к/с без конца —
         // стикер рисуется процессором, и полная частота задерживала касание кнопок окна до 1,3 с
         androidx.compose.runtime.LaunchedEffect(composition, loops) {
