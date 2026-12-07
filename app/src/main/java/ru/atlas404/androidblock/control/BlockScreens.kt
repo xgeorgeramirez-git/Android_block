@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -258,8 +263,9 @@ private fun LobbyBlock(
     buttons: @Composable () -> Unit,
     footer: String?,
 ) {
-    // Крупный шрифт телефона (до 130 %) — содержимое прокручивается, кнопки внизу под пальцем
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Крупный шрифт телефона (до 130 %) — содержимое прокручивается, кнопки внизу под пальцем.
+    // Окно заходит под вырез камеры (SHORT_EDGES); в альбомной ориентации вырез сбоку — отступ от него (ревью)
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
         val minH = maxHeight
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minH)

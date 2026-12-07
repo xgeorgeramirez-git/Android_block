@@ -280,6 +280,8 @@ object ControlEngine {
         val dayStart = DayCalendar.dayStartMs(trusted, zone)
         val fromWall = DayCalendar.floorWallMs(dayStart, drift)
         var intervals: List<Interval> = emptyList()
+        // Что сейчас на экране — по свёртке с живым хвостом (в fold — только события старше SETTLE_MS, ревью AB-55)
+        var liveFg: String? = null
         if (access && usageOverride == null) {
             var f = fold
             // Пересобирать только при настоящем сдвиге начала дня (перевод часов, новый день), а не из-за миллисекунд
@@ -299,6 +301,7 @@ object ControlEngine {
             fold = f
             val tailFrom = if (f.cursorTs == Long.MIN_VALUE) from else f.cursorTs
             val live = UsageFold.feed(f, usage.events(tailFrom, wall + 1_000), ignorePkgs, lastAliveWall)
+            liveFg = live.currentPkg
             if (screenOn) lastScreenOnWall = wall
             val exclude = synchronized(overlayIntervals) { overlayIntervals.toList() + listOfNotNull(overlayStart?.let { it..wall }) }
             intervals = intervalsOverride?.invoke() ?: UsageFold.intervals(live, wall, screenOn, exclude, offSinceMs = lastScreenOnWall)
@@ -359,7 +362,7 @@ object ControlEngine {
         val br = BreakPlan.compute(playIntervals, fold?.fromMs ?: fromWall, wall, cfg, endedEarly)
         val breakUntil = br.activeUntilMs?.takeIf { it > wall }
 
-        val fg = EngineTestHook.foreground?.invoke() ?: if (screenOn) fold?.currentPkg else null
+        val fg = EngineTestHook.foreground?.invoke() ?: if (screenOn) liveFg else null
         val fgGroup = fg?.let { pkgToGroup[it] }?.let { gid -> groups.firstOrNull { it.today.group.id == gid }?.today }
         val secToBreak = if (cfg.enabled && breakUntil == null) BreakPlan.secondsToBreak(br, cfg) else null
 

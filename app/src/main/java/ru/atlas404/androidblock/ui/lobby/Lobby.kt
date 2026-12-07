@@ -294,7 +294,7 @@ fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Bool
     val ctx = LocalContext.current
     val json = remember(code) { StickerCache.json(ctx, code) } ?: return
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(json), cacheKey = "sticker-$code")
-    var progress by remember(code) { mutableStateOf(0f) }
+    var progress by remember(code) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     // «Убрать анимацию» в настройках телефона (и CI, где анимации выключены) — стикер стоит на месте,
     // как было с animateLottieCompositionAsState; без этой проверки эмулятор Android 14 в CI падал (AB-54)
     if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -305,15 +305,20 @@ fun Sticker(code: String, size: Dp, modifier: Modifier = Modifier, animate: Bool
             val duration = c.duration.coerceAtLeast(500f)
             val start = android.os.SystemClock.uptimeMillis()
             while (true) {
-                val t = android.os.SystemClock.uptimeMillis() - start
+                // ~15 к/с, и каждый шаг ждёт кадр экрана: погас экран — кадров нет, цикл стоит
+                // (ревью: на одном delay стикер сообщения крутился и при погасшем экране)
+                kotlinx.coroutines.delay(66)
+                val now = androidx.compose.runtime.withFrameMillis { android.os.SystemClock.uptimeMillis() }
+                val t = now - start
                 if (loops > 0 && t >= duration * loops) {
                     progress = 0f
                     break
                 }
                 progress = (t % duration.toLong()) / duration
-                kotlinx.coroutines.delay(66)
             }
         }
+    } else {
+        androidx.compose.runtime.LaunchedEffect(Unit) { progress = 0f }
     }
     // Свой слой: кадр стикера перерисовывает только стикер, а не крупный текст с обводкой рядом (AB-52)
     LottieAnimation(composition, progress = { progress }, modifier = modifier.size(size).graphicsLayer())

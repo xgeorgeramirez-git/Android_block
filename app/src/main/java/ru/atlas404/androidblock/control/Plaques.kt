@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -201,7 +206,7 @@ class Plaques(private val service: AccessibilityService) {
 
     @Composable
     private fun MessageContent(m: ParentMessage) {
-        Box(Modifier.fillMaxSize().lobbyBackground(dim = 0.62f).padding(18.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().lobbyBackground(dim = 0.62f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(18.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().lobbyPanel(radius = 26.dp).padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
