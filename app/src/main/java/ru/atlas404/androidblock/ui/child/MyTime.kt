@@ -51,6 +51,8 @@ import ru.atlas404.androidblock.control.PinDots
 import ru.atlas404.androidblock.control.TodayState
 import ru.atlas404.androidblock.data.PinResult
 import ru.atlas404.androidblock.domain.GroupToday
+import ru.atlas404.androidblock.domain.Mascot
+import ru.atlas404.androidblock.domain.MyTimeLayout
 import ru.atlas404.androidblock.domain.NightInterval
 import ru.atlas404.androidblock.domain.Piggy
 import ru.atlas404.androidblock.domain.TimeText
@@ -108,8 +110,10 @@ fun MyTimeScreen(onParent: () -> Unit, initialSheet: ChildSheet = ChildSheet.NON
                         LobbyText("Время сейчас не считается — позови родителя", 15.sp, Color.White)
                     }
                 }
-                Hero(s)
-                s.groups.forEach { GroupCard(it.today) }
+                // FB2-1: большая карточка — «Игры», под ней остальные группы без повтора
+                val layout = MyTimeLayout.of(s.groups.map { it.today }, heroIsGroup = s.nightUntil == null && s.breakUntilMs == null)
+                Hero(s, layout.hero)
+                layout.list.forEach { GroupCard(it) }
                 NightBreakRow(s)
                 Box(Modifier.onGloballyPositioned { rulesY = it.positionInParent().y.toInt() }) { MyRules(s) }
             }
@@ -172,14 +176,12 @@ fun PiggyPill(minutes: Int) {
     }
 }
 
-/** Главная панель: группа, где осталось меньше всего, талисман; ночью — «Сейчас нельзя»; в перерыв — «Перерыв». */
+/** Главная панель: «Игры» (FB2-1, иначе группа, где осталось меньше всего), талисман; ночью — «Сейчас нельзя»; в перерыв — «Перерыв». */
 @Composable
-private fun Hero(s: TodayState) {
+private fun Hero(s: TodayState, closest: GroupToday?) {
     Box(Modifier.fillMaxWidth().lobbyPanel(Lobby.PanelMain, Lobby.PanelMainHi, 24.dp).padding(14.dp)) {
         val night = s.nightUntil
         val brk = s.breakUntilMs
-        val closest = s.groups.map { it.today }.filter { it.givenMin > 0 && it.group.restricted }.minByOrNull { it.remainingSec }
-            ?: s.groups.map { it.today }.filter { it.givenMin > 0 }.minByOrNull { it.remainingSec }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
@@ -200,15 +202,20 @@ private fun Hero(s: TodayState) {
                             LobbyText(closest.group.name, 18.sp, Color.White, FontWeight.ExtraBold)
                         }
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedText(if (closest.timeUp) "0 мин" else TimeText.seconds(closest.remainingSec), 44.sp)
-                            LobbyText("из ${TimeText.minutes(closest.givenMin)}", 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+                            if (closest.closedToday) {
+                                OutlinedText("Сегодня нельзя", 34.sp)
+                            } else {
+                                OutlinedText(if (closest.timeUp) "0 мин" else TimeText.seconds(closest.remainingSec), 44.sp)
+                                LobbyText("из ${TimeText.minutes(closest.givenMin)}", 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+                            }
                         }
                         EnergyBar(fractionLeft(closest), c.barTop, c.barBottom, height = 30.dp, ticks = (closest.givenMin / 15).coerceIn(1, 12))
                     }
                     else -> OutlinedText("Сегодня без ограничений", 26.sp)
                 }
             }
-            Sticker(s.mascot, 104.dp)
+            // Талисман — по группе в большой карточке (иначе грустил бы о «Соцсетях» рядом с «Играми»)
+            Sticker(if (closest != null && night == null && brk == null) Mascot.of(listOf(closest), false) else s.mascot, 104.dp)
         }
     }
 }

@@ -92,6 +92,11 @@ fun readPermState(context: Context, autostartAck: Boolean, recentsAck: Boolean):
  */
 fun outsideTask(intent: Intent): Intent = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
 
+/** Открыть первый экран из списка, который есть на этом телефоне. */
+private fun Context.startFirst(vararg intents: Intent) {
+    for (i in intents) if (runCatching { startActivity(outsideTask(i)) }.isSuccess) return
+}
+
 private fun Context.safeStart(intent: Intent, fallback: Intent? = null) {
     runCatching { startActivity(outsideTask(intent)) }.onFailure { fallback?.let { f -> runCatching { startActivity(outsideTask(f)) } } }
 }
@@ -154,12 +159,19 @@ fun PermissionsList(onLeave: () -> Unit, onState: (PermState) -> Unit = {}) {
         }
         PermCard(
             "Статистика использования",
-            "Нужна, чтобы считать минуты в играх и соцсетях. Настройки → «Доступ к истории использования» (или «Статистика использования») → «Родительский контроль» → включить.",
+            "Нужна, чтобы считать минуты в играх и соцсетях. Кнопка открывает страницу «Родительского контроля» — включите переключатель. " +
+                "Если открылся общий список и программы в нём нет (так бывает на Meizu), это разрешение можно выдать с компьютера — так же, как права с компьютера.",
             s.usage,
         ) {
             Button(onClick = {
                 onLeave()
-                context.safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), appDetailsIntent(context))
+                // FB2-2 (Meizu 07.12): в общем списке «Доступ к данным об использовании» программы нет —
+                // сначала страница именно нашей программы, затем общий список, затем «О приложении»
+                context.startFirst(
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}")),
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                    appDetailsIntent(context),
+                )
             }) { Text(stringResource(R.string.perm_open)) }
         }
         PermCard(stringResource(R.string.perm_admin_title), stringResource(R.string.perm_admin_body), s.admin) {

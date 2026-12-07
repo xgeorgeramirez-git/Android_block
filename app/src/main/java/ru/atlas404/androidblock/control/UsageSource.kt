@@ -27,7 +27,10 @@ class UsageSource(private val context: Context) {
             @Suppress("DEPRECATION")
             ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         }
-        return mode == AppOpsManager.MODE_ALLOWED
+        // Часть прошивок хранит выдачу как «по умолчанию» + само разрешение (FB2-2)
+        return mode == AppOpsManager.MODE_ALLOWED ||
+            (mode == AppOpsManager.MODE_DEFAULT &&
+                context.checkSelfPermission(android.Manifest.permission.PACKAGE_USAGE_STATS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
 
     /** События с [fromMs] (настенные часы) до [toMs], в порядке системы; только нужные свёртке типы. */

@@ -18,6 +18,12 @@ adb devices
 adb shell pm grant ru.atlas404.androidblock android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys deviceidle whitelist +ru.atlas404.androidblock & adb shell cmd appops set ru.atlas404.androidblock RUN_ANY_IN_BACKGROUND allow & adb shell cmd appops set ru.atlas404.androidblock RUN_IN_BACKGROUND allow & adb shell cmd appops set ru.atlas404.androidblock 10008 allow
 ```
+Учёт времени (M2, «Статистика использования») — если программы нет в списке «Доступ к данным об использовании» (Meizu, FB2-2):
+```
+adb shell cmd appops set ru.atlas404.androidblock GET_USAGE_STATS allow
+```
+Ответа нет — значит, выдано; красная плашка «Время сейчас не считается» на экране ребёнка пропадает в течение минуты.
+
 Последняя команда на Meizu пишет «Unknown operation» или «IllegalArgumentException: Bad operation #10008» — это нормально (10008 — автозапуск Xiaomi). Проверено на Meizu Lucky 08 05.12.2026: остальные права выданы.
 
 ## Если не получается (проверено на Xiaomi 05.12.2026)
