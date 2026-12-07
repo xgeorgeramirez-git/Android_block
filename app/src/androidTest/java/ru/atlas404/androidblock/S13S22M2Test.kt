@@ -50,13 +50,23 @@ class S13S22M2Test {
         ControlEngine.recompute()
     }
 
-    private fun setup(now: Long, usageMin: Map<String, Double>, kind: GroupKind = GroupKind.GAMES) {
+    /**
+     * Подставное «сейчас» на 2026-12-09: двигатель видит смену дня с настоящей даты и по R16 честно кладёт в копилку
+     * остаток прошлого дня — копилку после этого выставляем ровно [piggy], иначе сценарий зависит от того,
+     * успел ли тик двигателя записать настоящий день (CI 07.12: «45» → «75»).
+     */
+    private fun setup(now: Long, usageMin: Map<String, Double>, kind: GroupKind = GroupKind.GAMES, piggy: Int = 0) {
         runBlocking {
             Graph.m2.setChildName("Миша")
             Graph.rules.setGroup(app, "Контакты", group(kind), kind.name)
         }
         EngineTestHook.now = { now }
         EngineTestHook.usage = { usageMin.mapValues { (it.value * 60).toLong() } }
+        refresh()
+        runBlocking {
+            Graph.db.openHelper.writableDatabase.execSQL("DELETE FROM piggy")
+            if (piggy > 0) Graph.time.accruePiggy("2026-12-08", piggy, "тест")
+        }
         refresh()
     }
 
@@ -85,8 +95,7 @@ class S13S22M2Test {
     /** S13: «Моё время» без PIN — «Игры» 20 мин из 1 ч, копилка 45, талисман 093; «Настройки (родитель)» → PIN. */
     @Test
     fun s13_myTime() {
-        runBlocking { Graph.time.accruePiggy("2026-12-08", 45, "тест") }
-        setup(at(2026, 12, 9, 16, 40), mapOf(app to 40.0))
+        setup(at(2026, 12, 9, 16, 40), mapOf(app to 40.0), piggy = 45)
         Device.launchOwnApp()
         assertTrue("нет «Привет, Миша!»: ${Device.describeScreen()}", Device.waitText("Привет, Миша!", 15_000))
         Device.screenshot("s13-my-time")
@@ -151,9 +160,8 @@ class S13S22M2Test {
     fun s16_nightAndWaive() {
         runBlocking {
             Graph.time.saveNight((1..5).map { NightInterval(it, 21 * 60, 7 * 60) })
-            Graph.time.accruePiggy("2026-12-08", 45, "тест")
         }
-        setup(at(2026, 12, 9, 21, 30), mapOf(app to 40.0))
+        setup(at(2026, 12, 9, 21, 30), mapOf(app to 40.0), piggy = 45)
         Device.launchApp(app)
         assertTrue("окно не появилось", Device.waitUntil(5_000) { BlockOverlay.visible })
         assertTrue("нет «Сейчас нельзя»: ${Device.describeScreen()}", Device.waitText("Сейчас нельзя", 5_000))
@@ -201,8 +209,7 @@ class S13S22M2Test {
     /** S18 (G8): в копилке 45 → взять 30 в «Игры» → дано 90, в копилке 15. */
     @Test
     fun s18_piggyTake() {
-        runBlocking { Graph.time.accruePiggy("2026-12-08", 45, "тест") }
-        setup(at(2026, 12, 9, 15, 0), mapOf(app to 35.0))
+        setup(at(2026, 12, 9, 15, 0), mapOf(app to 35.0), piggy = 45)
         Device.launchOwnApp()
         assertTrue(Device.waitText("Привет, Миша!", 15_000))
         Device.click("Взять из копилки")
