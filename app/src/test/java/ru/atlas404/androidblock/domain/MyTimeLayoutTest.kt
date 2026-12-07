@@ -17,35 +17,36 @@ class MyTimeLayoutTest {
 
     @Test
     fun gamesOnTopEvenWhenSocialHasLessLeft() {
-        val l = MyTimeLayout.of(listOf(t(social, 30), t(games, 90), t(study, 120)), heroIsGroup = true)
+        val l = MyTimeLayout.of(listOf(t(social, 30), t(games, 90), t(study, 120)))
         assertEquals("Игры", l.hero?.group?.name)
         assertEquals(listOf("Соцсети", "Учёба"), l.list.map { it.group.name })
     }
 
     @Test
     fun gamesClosedTodayStillOnTop() {
-        val l = MyTimeLayout.of(listOf(t(games, 0), t(social, 45)), heroIsGroup = true)
+        val l = MyTimeLayout.of(listOf(t(games, 0), t(social, 45)))
         assertEquals("Игры", l.hero?.group?.name)
         assertEquals(listOf("Соцсети"), l.list.map { it.group.name })
     }
 
     @Test
     fun withoutGamesClosestRestrictedThenOrderByKind() {
-        val l = MyTimeLayout.of(listOf(t(study, 120), t(custom, 60, 50), t(social, 45)), heroIsGroup = true)
+        val l = MyTimeLayout.of(listOf(t(study, 120), t(custom, 60, 50), t(social, 45)))
         assertEquals("Мультики", l.hero?.group?.name)
         assertEquals(listOf("Соцсети", "Учёба"), l.list.map { it.group.name })
     }
 
+    /** FB2-5 (07.12 21:22): «сверху со смайликом всегда про игры … и без дублей» — и в запретные часы, и в перерыв. */
     @Test
-    fun nightOrBreakInHeroListShowsAllGroupsGamesFirst() {
-        val l = MyTimeLayout.of(listOf(t(study, 120), t(social, 45), t(games, 60)), heroIsGroup = false)
-        assertNull(l.hero)
-        assertEquals(listOf("Игры", "Соцсети", "Учёба"), l.list.map { it.group.name })
+    fun nightOrBreakStillGamesOnTopWithoutDuplicates() {
+        val l = MyTimeLayout.of(listOf(t(study, 120), t(social, 45), t(games, 60)))
+        assertEquals("Игры", l.hero?.group?.name)
+        assertEquals(listOf("Соцсети", "Учёба"), l.list.map { it.group.name })
     }
 
     @Test
     fun noGroups() {
-        val l = MyTimeLayout.of(emptyList(), heroIsGroup = true)
+        val l = MyTimeLayout.of(emptyList())
         assertNull(l.hero)
         assertEquals(emptyList<GroupToday>(), l.list)
     }
@@ -56,7 +57,7 @@ class MyTimeLayoutTest {
      */
     @Test
     fun mascotFollowsHeroGroupWithGradation() {
-        fun m(gamesUsed: Int) = MyTimeLayout.of(listOf(t(games, 90, gamesUsed), t(social, 30)), heroIsGroup = true).mascot(nightActive = false)
+        fun m(gamesUsed: Int) = MyTimeLayout.of(listOf(t(games, 90, gamesUsed), t(social, 30))).mascot(nightActive = false)
         assertEquals("048", m(90))
         assertEquals("048", m(107))
         assertEquals("031", m(80))
@@ -66,9 +67,9 @@ class MyTimeLayoutTest {
 
     @Test
     fun mascotNightAndClosedToday() {
-        val night = MyTimeLayout.of(listOf(t(games, 90)), heroIsGroup = false)
+        val night = MyTimeLayout.of(listOf(t(games, 90)))
         assertEquals("104", night.mascot(nightActive = true))
-        val closed = MyTimeLayout.of(listOf(t(games, 0), t(social, 30)), heroIsGroup = true)
+        val closed = MyTimeLayout.of(listOf(t(games, 0), t(social, 30)))
         assertEquals("048", closed.mascot(nightActive = false))
     }
 }

@@ -105,7 +105,7 @@ class S13S22M2Test {
         assertEquals(60, games.givenMin)
         assertEquals(45, s.piggy)
         assertEquals("093", s.mascot)
-        assertTrue("нет «20 мин»: ${Device.describeScreen()}", Device.waitText("20 мин", 5_000))
+        assertTrue("нет «20 мин»: ${Device.describeScreen()}", Device.waitText("20\u00A0мин", 5_000))
         // FB2-1: «Игры» — большой карточкой и только один раз; «Соцсети» — один раз в списке
         assertEquals("«Игры» не один раз: ${Device.describeScreen()}", 1, Device.ui.findObjects(androidx.test.uiautomator.By.text("Игры")).size)
         assertEquals("«Соцсети» не один раз: ${Device.describeScreen()}", 1, Device.ui.findObjects(androidx.test.uiautomator.By.text("Соцсети")).size)

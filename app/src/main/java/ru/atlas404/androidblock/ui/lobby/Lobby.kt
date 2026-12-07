@@ -128,15 +128,26 @@ fun OutlinedText(
     color: Color = Color.White,
     align: TextAlign = TextAlign.Start,
     maxLines: Int = 3,
+    /** Одна строка, шрифт уменьшается, пока текст не поместится (крупные числа: «1 ч 30 мин», FB2-6). */
+    shrinkToFit: Boolean = false,
 ) {
+    var fs by remember(text, size) { mutableStateOf(size) }
     // Обводка — копии текста цветом чернил вокруг (обычные глифы, без обводки контуром: AB-53), сдвиг вниз — тень
-    val radiusDp = (size.value / 11f).coerceIn(2f, 3.5f)
-    val dropDp = (size.value / 16f).coerceIn(1.5f, 3f)
-    val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = size, lineHeight = size * 1.1f, textAlign = align)
+    val radiusDp = (fs.value / 11f).coerceIn(2f, 3.5f)
+    val dropDp = (fs.value / 16f).coerceIn(1.5f, 3f)
+    val base = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Black, fontSize = fs, lineHeight = fs * 1.1f, textAlign = align)
     // По центру — на всю ширину: иначе короткий однострочный заголовок прижимался влево
     val fill = if (align == TextAlign.Center) Modifier.fillMaxWidth() else Modifier
+    val lines = if (shrinkToFit) 1 else maxLines
     Box(modifier) {
-        Text(text, style = base.copy(color = color), maxLines = maxLines, modifier = fill.inkOutline(text, base, maxLines, true, radiusDp, dropDp))
+        Text(
+            text,
+            style = base.copy(color = color),
+            maxLines = lines,
+            softWrap = !shrinkToFit,
+            onTextLayout = { if (shrinkToFit && it.hasVisualOverflow && fs.value > 14f) fs = fs * 0.9f },
+            modifier = fill.inkOutline(text, base, lines, !shrinkToFit, radiusDp, dropDp),
+        )
     }
 }
 

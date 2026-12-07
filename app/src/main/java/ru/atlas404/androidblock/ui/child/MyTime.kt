@@ -109,8 +109,8 @@ fun MyTimeScreen(onParent: () -> Unit, initialSheet: ChildSheet = ChildSheet.NON
                         LobbyText("Время сейчас не считается — позови родителя", 15.sp, Color.White)
                     }
                 }
-                // FB2-1: большая карточка — «Игры», под ней остальные группы без повтора
-                val layout = MyTimeLayout.of(s.groups.map { it.today }, heroIsGroup = s.nightUntil == null && s.breakUntilMs == null)
+                // FB2-1/FB2-5: большая карточка со смайликом — всегда «Игры», под ней остальные группы без смайлика и без повтора
+                val layout = MyTimeLayout.of(s.groups.map { it.today })
                 Hero(s, layout.hero, layout.mascot(s.nightUntil != null))
                 layout.list.forEach { GroupCard(it) }
                 NightBreakRow(s)
@@ -185,30 +185,34 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
         val brk = s.breakUntilMs
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // FB2-5: карточка всегда про «Игры» — и в запретные часы, и в перерыв
+                if (closest != null) {
+                    val c = colorsOf(closest.group.kind)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlyphBadge(glyphOf(closest.group.kind), c.badge, 28.dp, 16.dp)
+                        LobbyText(closest.group.name, 18.sp, Color.White, FontWeight.ExtraBold)
+                    }
+                }
+                val leftLine = closest?.takeIf { !it.closedToday && !it.timeUp }?.let { "Останется ${nb(TimeText.seconds(it.remainingSec))}" }
                 when {
                     night != null -> {
-                        LobbyText("Запретные часы", 15.sp, Color(0xFFD9D3FF))
                         OutlinedText("Сейчас нельзя", 34.sp)
-                        LobbyText("Можно снова в ${TimeText.hhmm(night.toLocalTime())}", 15.sp)
+                        LobbyText("Запретные часы. Можно снова в ${TimeText.hhmm(night.toLocalTime())}", 15.sp)
+                        if (leftLine != null) LobbyText(leftLine, 14.sp, Color(0xFFD9D3FF))
                     }
                     brk != null -> {
-                        LobbyText("Перерыв на отдых", 15.sp)
-                        OutlinedText("до ${ControlEngine.hm(minuteOfDay(brk))}", 34.sp)
+                        OutlinedText("Перерыв до ${ControlEngine.hm(minuteOfDay(brk))}", 30.sp)
                         LobbyText(s.breakMessage, 14.sp)
+                        if (leftLine != null) LobbyText(leftLine, 14.sp, Color(0xFFD9D3FF))
                     }
                     closest != null -> {
                         val c = colorsOf(closest.group.kind)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlyphBadge(glyphOf(closest.group.kind), c.badge, 28.dp, 16.dp)
-                            LobbyText(closest.group.name, 18.sp, Color.White, FontWeight.ExtraBold)
-                        }
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (closest.closedToday) {
-                                OutlinedText("Сегодня нельзя", 34.sp)
-                            } else {
-                                OutlinedText(if (closest.timeUp) "0 мин" else TimeText.seconds(closest.remainingSec), 44.sp)
-                                LobbyText("из ${TimeText.minutes(closest.givenMin)}", 14.sp, modifier = Modifier.padding(bottom = 6.dp))
-                            }
+                        if (closest.closedToday) {
+                            OutlinedText("Сегодня нельзя", 34.sp)
+                        } else {
+                            // FB2-6: «из 1 ч 30 мин» — отдельной строкой под крупным числом, целиком
+                            OutlinedText(nb(if (closest.timeUp) "0 мин" else TimeText.seconds(closest.remainingSec)), 44.sp, shrinkToFit = true)
+                            LobbyText("из ${nb(TimeText.minutes(closest.givenMin))}", 15.sp)
                         }
                         EnergyBar(fractionLeft(closest), c.barTop, c.barBottom, height = 30.dp, ticks = (closest.givenMin / 15).coerceIn(1, 12))
                     }
@@ -226,6 +230,9 @@ private fun minuteOfDay(ms: Long): Int {
     return t.hour * 60 + t.minute
 }
 
+/** Неразрывные пробелы внутри значения времени: «1 ч 30 мин» переносится только целиком (FB2-6). */
+private fun nb(text: String): String = text.replace(' ', '\u00A0')
+
 private fun fractionLeft(g: GroupToday): Float = if (g.givenMin <= 0) 0f else (g.remainingSec.toFloat() / (g.givenMin * 60f)).coerceIn(0f, 1f)
 
 @Composable
@@ -238,7 +245,8 @@ private fun GroupCard(g: GroupToday) {
                 LobbyText(g.group.name, 17.sp, Color.White, FontWeight.ExtraBold)
                 LobbyText(
                     if (g.closedToday) "сегодня нельзя"
-                    else "дано ${TimeText.minutes(g.givenMin)} · потратил ${TimeText.minutes((g.usedSec / 60).toInt())}",
+                    // FB2-6: время не рвётся посреди («1 ч 47» / «мин») — неразрывные пробелы внутри значения
+                    else "дано ${nb(TimeText.minutes(g.givenMin))} · потратил ${nb(TimeText.minutes((g.usedSec / 60).toInt()))}",
                     12.sp, weight = FontWeight.SemiBold,
                 )
             }
