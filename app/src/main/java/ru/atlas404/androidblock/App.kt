@@ -26,7 +26,6 @@ object Graph {
         private set
     lateinit var time: ru.atlas404.androidblock.data.TimeStore
         private set
-        private set
 
     @Synchronized
     fun init(context: Context) {
