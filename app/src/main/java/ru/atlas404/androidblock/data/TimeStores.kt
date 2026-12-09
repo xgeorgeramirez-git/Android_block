@@ -224,24 +224,3 @@ class TimeStore(private val db: AppDatabase, private val log: EventLog) {
         fun emptyDay(day: String) = DayState(day, accrued = false, nightWaived = false, breakEndedEarly = "", accountingOk = true, clockChanged = false)
     }
 }
-
-/** Сообщения от родителя (FR-17). */
-class MessageStore(private val dao: MessageDao, private val log: EventLog) {
-    suspend fun send(text: String, sticker: String?) {
-        dao.insert(ParentMessage(createdAt = System.currentTimeMillis(), text = text.trim().take(300), sticker = sticker, shownAt = null, ackAt = null))
-        log.add(EventType.MESSAGE, "сообщение: «${text.trim().take(60)}»")
-    }
-
-    suspend fun pending(): ParentMessage? = dao.pending()
-    fun observeRecent(limit: Int = 5) = dao.observeRecent(limit)
-
-    suspend fun markShown(m: ParentMessage) {
-        if (m.shownAt == null) dao.update(m.copy(shownAt = System.currentTimeMillis()))
-    }
-
-    suspend fun ack(m: ParentMessage) {
-        val now = System.currentTimeMillis()
-        dao.update(m.copy(shownAt = m.shownAt ?: now, ackAt = now))
-        log.add(EventType.MESSAGE, "«Понял»: «${m.text.take(60)}»")
-    }
-}

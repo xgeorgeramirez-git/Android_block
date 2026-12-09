@@ -185,9 +185,9 @@ class S13S22M2Test {
         assertEquals(null, ControlEngine.state.value.nightUntil)
     }
 
-    /** S17 (G10, FR-17): 45 мин игры подряд → перерыв с таймером; сообщение родителя → «Понял» в журнале. */
+    /** S17 (G10): 45 мин игры подряд → перерыв с таймером. */
     @Test
-    fun s17_breakAndMessage() {
+    fun s17_break() {
         val t0 = at(2026, 12, 9, 16, 0)
         EngineTestHook.intervals = { listOf(Interval(app, t0, t0 + 45 * 60_000L)) }
         setup(at(2026, 12, 9, 16, 50), mapOf(app to 45.0))
@@ -202,14 +202,18 @@ class S13S22M2Test {
         Device.waitUntil(6_000) { !BlockOverlay.visible }
 
         EngineTestHook.intervals = null
-        runBlocking { Graph.messages.send("Миша, в 19:00 ужинаем", "017") }
-        ControlEngine.poke()
-        assertTrue("сообщение не показано: ${Device.describeScreen()}", Device.waitUntil(15_000) { Plaques.messageVisible })
-        assertTrue("нет текста сообщения", Device.waitText("Миша, в 19:00 ужинаем", 5_000))
-        Device.screenshot("s17-message")
-        Device.click("Понял")
-        assertTrue("«Понял» не записан", Device.waitUntil(8_000) { runBlocking { Graph.events.recent(30).any { it.type == "MESSAGE" && it.details.startsWith("«Понял»") } } })
-        assertFalse(Plaques.messageVisible)
+    }
+
+    /** FB3-1 (09.12.2026): «Сообщения ребёнку» в этой программе нет — до версии из двух приложений (ТЗ FR-17). */
+    @Test
+    fun s17b_noMessageToChild() {
+        setup(at(2026, 12, 9, 10, 0), emptyMap())
+        Device.launchOwnApp()
+        Device.toParentPin()
+        Device.enterPinUntilInside(TestState.PIN)
+        Device.click("Правила")
+        assertTrue("нет вкладки «Правила»: ${Device.describeScreen()}", Device.waitText("Перерыв на отдых", 8_000))
+        assertFalse("«Сообщение ребёнку» всё ещё есть: ${Device.describeScreen()}", Device.waitText("Сообщение ребёнку", 1_500))
     }
 
     /** S18 (G8): в копилке 45 → взять 30 в «Игры» → дано 90, в копилке 15. */
