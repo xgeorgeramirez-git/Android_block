@@ -32,21 +32,26 @@ data class VerdictInput(
     val nightUntilMs: Long?,
     val breakUntilMs: Long?,
     val parentMode: Boolean,
+    /** Приложения с иконкой (во всех профилях): ночью закрываются и вне групп (FB4-1); системные окна без иконки — нет. */
+    val launchable: Set<String> = emptySet(),
 )
 
-/** R7 > R2/R3 > R17 > R18; защищённое (R8) и «Ограничения сняты» (R14) — никогда. */
+/** R7 > R2/R3 > R17 > R18; защищённое (R8) и «Ограничения сняты» (R14) — никогда. Запретные часы (R17) — для всех остальных. */
 object Verdicts {
     private val NONE = Verdict(emptySet(), null, null, null)
 
     fun of(i: VerdictInput): Verdict {
         if (i.pkg in i.protected || i.pkg in ProtectedApps.ALWAYS || i.parentMode) return NONE
         if (i.pkg in i.blocked) return Verdict(setOf(Reason.FORBIDDEN), null, null, null)
-        val groupId = i.pkgToGroup[i.pkg] ?: return NONE
-        val g = i.groups[groupId] ?: return NONE
+        // FB4-1 (14.12.2026): запретные часы закрывают всё, кроме защищённого (звонки, SMS, будильник, программа) —
+        // и учёбу, и свободные приложения вне групп
+        val night = i.nightUntilMs
+        val groupId = i.pkgToGroup[i.pkg]
+        val g = groupId?.let { i.groups[it] }
+            ?: return if (night != null && i.pkg in i.launchable) Verdict(setOf(Reason.NIGHT), null, night, null) else NONE
         val reasons = LinkedHashSet<Reason>()
         if (g.closedToday) reasons += Reason.CLOSED_TODAY
         if (g.timeUp) reasons += Reason.TIME_UP
-        val night = if (g.group.restricted) i.nightUntilMs else null
         val brk = if (g.group.restricted) i.breakUntilMs else null
         if (night != null) reasons += Reason.NIGHT
         if (brk != null) reasons += Reason.BREAK

@@ -35,7 +35,7 @@ object ProtectedApps {
 
     /**
      * Полный защищённый набор этого телефона: [ALWAYS] + сама программа +
-     * звонилка и SMS по умолчанию + все рабочие столы + все клавиатуры.
+     * звонилка и SMS по умолчанию + все рабочие столы + все клавиатуры + системный будильник.
      */
     fun compute(
         ownPackage: String,
@@ -43,7 +43,10 @@ object ProtectedApps {
         defaultSms: String?,
         launchers: Collection<String>,
         inputMethods: Collection<String>,
+        /** Системные будильники (FB4-1: ночью закрыто всё, а звонок будильника нужно выключать). */
+        clocks: Collection<String> = emptyList(),
     ): Set<String> = buildSet {
+        addAll(clocks)
         addAll(ALWAYS)
         add(ownPackage)
         defaultDialer?.let(::add)

@@ -36,8 +36,9 @@ object Warnings {
         if (!fgGroup.closedToday) {
             pick(WarnKind.LIMIT, gid, fgGroup.remainingSec, firstMin, fired, "$day:L:$gid:${fgGroup.givenMin}")?.let(out::add)
         }
+        // FB4-1: запретные часы закрывают всё — предупреждение и для «Учёбы»; перерыв — только для ограничиваемых групп
+        night?.let { pick(WarnKind.NIGHT, gid, it.secondsLeft, firstMin, fired, "$day:N:${it.id}")?.let(out::add) }
         if (fgGroup.group.restricted) {
-            night?.let { pick(WarnKind.NIGHT, gid, it.secondsLeft, firstMin, fired, "$day:N:${it.id}")?.let(out::add) }
             breakSoon?.let { pick(WarnKind.BREAK, gid, it.secondsLeft, firstMin, fired, "$day:B:${it.id}")?.let(out::add) }
         }
         return out

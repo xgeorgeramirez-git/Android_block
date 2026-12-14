@@ -47,6 +47,9 @@
         <intent>
             <action android:name="android.telecom.InCallService" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
     </queries>
 
     <application

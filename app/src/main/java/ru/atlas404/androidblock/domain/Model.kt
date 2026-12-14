@@ -5,7 +5,7 @@ enum class GroupKind { GAMES, SOCIAL, STUDY, CUSTOM }
 
 /** Группа приложений с общим дневным лимитом (R1). */
 data class GroupDef(val id: Long, val name: String, val kind: GroupKind) {
-    /** Закрывается запретными часами и перерывом, считается в копилку (всё, кроме «Учёбы»). */
+    /** Закрывается перерывом, считается в копилку (всё, кроме «Учёбы»). Запретные часы закрывают всё (FB4-1). */
     val restricted: Boolean get() = kind != GroupKind.STUDY
 }
 

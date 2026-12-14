@@ -86,10 +86,14 @@ class WarningsTest {
         assertEquals(listOf(Warning(WarnKind.NIGHT, 1L, 1, 59L, "2026-12-09:N:29425380:1", listOf("2026-12-09:N:29425380:5"))), w)
     }
 
+    /** FB4-1 (14.12.2026): запретные часы закрывают и учёбу — о них предупреждаем; перерыв учёбу не трогает. */
     @Test
-    fun g9StudyGetsNoNightOrBreakWarning() {
+    fun g9StudyGetsNightButNotBreakWarning() {
         val uchi = GroupToday(study, 120, 0, 0, 600L)
-        assertEquals(emptyList<Warning>(), Warnings.due(uchi, Upcoming(300L, "29425380"), Upcoming(300L, "1"), 5, emptySet(), day))
+        assertEquals(
+            listOf(Warning(WarnKind.NIGHT, 3L, 5, 300L, "2026-12-09:N:29425380:5")),
+            Warnings.due(uchi, Upcoming(300L, "29425380"), Upcoming(300L, "1"), 5, emptySet(), day),
+        )
     }
 
     @Test

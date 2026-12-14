@@ -58,8 +58,11 @@ object SystemPackages {
             .filter { (it.serviceInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 }
             .map { it.serviceInfo.packageName }
         val comms = (listOfNotNull(dialer, sms) + systemDialers + inCall + COMMS_ALWAYS).toSet()
+        // FB4-1: ночью закрыто всё — системный будильник защищён (только системный: иначе любое приложение с этим фильтром)
+        val clocks = pm.queryIntentActivities(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), PackageManager.MATCH_ALL)
+            .filter { it.isSystem() }.map { it.pkg() }
         Snapshot(
-            ProtectedApps.compute(context.packageName, dialer, sms, launchers + systemDialers + inCall, imes),
+            ProtectedApps.compute(context.packageName, dialer, sms, launchers + systemDialers + inCall, imes, clocks),
             launchers.toSet(),
             imes.toSet(),
             comms,

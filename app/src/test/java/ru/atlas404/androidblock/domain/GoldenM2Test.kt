@@ -78,7 +78,7 @@ class GoldenM2Test {
     }
 
     private fun verdict(pkg: String, g: Map<Long, GroupToday>, night: Long? = null, brk: Long? = null) =
-        Verdicts.of(VerdictInput(pkg, setOf(dialer), emptySet(), pkgToGroup, g, night, brk, parentMode = false))
+        Verdicts.of(VerdictInput(pkg, setOf(dialer), emptySet(), pkgToGroup, g, night, brk, parentMode = false, launchable = pkgToGroup.keys + calc + dialer))
 
     // ---------------- G1 ----------------
 
@@ -338,8 +338,9 @@ class GoldenM2Test {
         assertFalse(rb.piggyHelps)
         assertFalse(rb.bonusHelps)
         assertEquals(setOf(Reason.NIGHT), verdict(youtube, at2100, night = untilMs).reasons)
-        assertTrue(verdict(uchi, at2100, night = untilMs).allowed)
-        assertTrue(verdict(calc, at2100, night = untilMs).allowed)
+        // FB4-1 (14.12.2026): ночью закрыто всё — и учёба, и свободные; работают звонки, SMS, будильник (защищённые)
+        assertEquals(setOf(Reason.NIGHT), verdict(uchi, at2100, night = untilMs).reasons)
+        assertEquals(setOf(Reason.NIGHT), verdict(calc, at2100, night = untilMs).reasons)
         assertTrue(verdict(dialer, at2100, night = untilMs).allowed)
         // В «Играх» оставалось 20 мин — не сгорают, но и не доступны.
         assertEquals(1_200L, at2100[1L]!!.remainingSec)

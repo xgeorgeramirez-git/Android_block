@@ -45,4 +45,10 @@ class BlockDecisionTest {
         val set = ProtectedApps.compute("own", "dialer", "sms", listOf("home"), listOf("ime"))
         set.forEach { pkg -> assertEquals(pkg, Decision.Allow, BlockDecision.decide(pkg, set, set)) }
     }
+
+    /** FB4-1: ночью закрыто всё — будильник телефона защищён, иначе утром не выключить звонок. */
+    @Test fun alarmClockIsProtected() {
+        val set = ProtectedApps.compute("own", null, null, emptyList(), emptyList(), clocks = listOf("com.android.deskclock"))
+        assertTrue("com.android.deskclock" in set)
+    }
 }

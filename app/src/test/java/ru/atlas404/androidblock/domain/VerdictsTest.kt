@@ -45,6 +45,7 @@ class VerdictsTest {
         nightUntilMs = nightUntil,
         breakUntilMs = breakUntil,
         parentMode = parentMode,
+        launchable = setOf(roblox, youtube, uchi, calc, dialer),
     )
 
     @Test
@@ -72,10 +73,13 @@ class VerdictsTest {
         assertTrue(v.bonusHelps)
     }
 
+    /** FB4-1 (14.12.2026, заказчица: «запретные часы не только для игр, а для всего»): учёба ночью закрыта, перерыв её не трогает. */
     @Test
-    fun studyNotClosedByNightOrBreak() {
+    fun studyClosedByNightButNotByBreak() {
         val v = Verdicts.of(input(uchi, studyUsed = 600L, nightUntil = night, breakUntil = brk))
-        assertTrue(v.allowed)
+        assertEquals(setOf(Reason.NIGHT), v.reasons)
+        assertEquals(night, v.nightUntilMs)
+        assertTrue(Verdicts.of(input(uchi, studyUsed = 600L, breakUntil = brk)).allowed)
     }
 
     @Test
@@ -102,9 +106,21 @@ class VerdictsTest {
         assertFalse(v.bonusHelps)
     }
 
+    /** FB4-1: свободное приложение (вне групп) ночью закрыто; перерыв и лимиты его не трогают. */
     @Test
-    fun freeAppNotInGroupAllowedAtNight() {
-        assertTrue(Verdicts.of(input(calc, nightUntil = night, breakUntil = brk)).allowed)
+    fun freeAppClosedAtNightOnly() {
+        val v = Verdicts.of(input(calc, nightUntil = night, breakUntil = brk))
+        assertEquals(setOf(Reason.NIGHT), v.reasons)
+        assertNull(v.groupId)
+        assertFalse(v.piggyHelps)
+        assertFalse(v.bonusHelps)
+        assertTrue(Verdicts.of(input(calc, breakUntil = brk)).allowed)
+    }
+
+    /** FB4-1: ночью закрываются приложения с иконкой; системные окна без иконки (разрешения, выбор файла) — нет. */
+    @Test
+    fun systemWindowWithoutIconNotClosedAtNight() {
+        assertTrue(Verdicts.of(input("com.lbe.security.miui", nightUntil = night)).allowed)
     }
 
     @Test

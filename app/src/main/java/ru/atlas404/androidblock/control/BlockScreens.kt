@@ -224,7 +224,7 @@ private fun LimitBlock(info: BlockInfo, closing: Boolean, added: String?, action
             LobbyButton("Понятно", if (isBreak) LobbyButtonKind.GOLD else LobbyButtonKind.NAVY, { actions.touched(); actions.ok() }, Modifier.fillMaxWidth())
         },
         footer = when (info.kind) {
-            BlockKind.NIGHT -> "Учёба, звонки и свободные приложения работают"
+            BlockKind.NIGHT -> "Работают только звонки и сообщения"
             BlockKind.BREAK -> "Перерыв не тратит время на игры"
             else -> "Звонки, учёба и другие приложения работают"
         },

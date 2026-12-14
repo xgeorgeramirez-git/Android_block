@@ -189,11 +189,13 @@ object ControlEngine {
         ignorePkgs = snap.launchers + app.packageName + "com.android.systemui"
         // FB2-7: приложения только из рабочего профиля — их время берётся из наблюдения окна (ForegroundLog)
         val apps = runCatching { SystemPackages.launchableApps(app) }.getOrDefault(emptyList())
+        launchablePkgs = apps.map { it.packageName }.toSet()
         workOnlyPkgs = apps.filter { it.place == ru.atlas404.androidblock.domain.AppPlace.WORK }.map { it.packageName }.toSet()
         bothPkgs = apps.filter { it.place == ru.atlas404.androidblock.domain.AppPlace.BOTH }.map { it.packageName }.toSet()
     }
 
     @Volatile private var workOnlyPkgs: Set<String> = emptySet()
+    @Volatile private var launchablePkgs: Set<String> = emptySet()
     @Volatile private var bothPkgs: Set<String> = emptySet()
 
     private fun registerReceivers() {
@@ -504,6 +506,7 @@ object ControlEngine {
                 nightUntilMs = nightMs,
                 breakUntilMs = s.breakUntilMs,
                 parentMode = active,
+                launchable = launchablePkgs,
             ),
         )
     }
