@@ -92,7 +92,7 @@ class S13S22M2Test {
         Device.ui.pressHome()
     }
 
-    /** S13: «Моё время» без PIN — «Игры» 20 мин из 1 ч, копилка 45, талисман 093; «Настройки (родитель)» → PIN. */
+    /** S13: «Моё время» без PIN — «Игры»: осталось 20 мин, потратил 40 мин из 1 ч, копилка 45, талисман 093; «Настройки (родитель)» → PIN. */
     @Test
     fun s13_myTime() {
         setup(at(2026, 12, 9, 16, 40), mapOf(app to 40.0), piggy = 45)
@@ -106,6 +106,9 @@ class S13S22M2Test {
         assertEquals(45, s.piggy)
         assertEquals("093", s.mascot)
         assertTrue("нет «20 мин»: ${Device.describeScreen()}", Device.waitText("20\u00A0мин", 5_000))
+        // FB3-1: остаток подписан «осталось», под ним — сколько потрачено
+        assertTrue("нет «потратил 40 мин из 1 ч»: ${Device.describeScreen()}", Device.waitText("потратил 40\u00A0мин из 1\u00A0ч", 5_000))
+        assertTrue("нет подписи «осталось»: ${Device.describeScreen()}", Device.waitText("осталось", 5_000))
         // FB2-1: «Игры» — большой карточкой и только один раз; «Соцсети» — один раз в списке
         // (по меткам карточек: «Игры» есть ещё в «Моих правилах» ниже — это не повтор карточки)
         fun by(tag: String) = androidx.test.uiautomator.By.res(tag)

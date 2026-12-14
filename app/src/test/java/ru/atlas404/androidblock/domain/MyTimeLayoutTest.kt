@@ -72,4 +72,17 @@ class MyTimeLayoutTest {
         val closed = MyTimeLayout.of(listOf(t(games, 0), t(social, 30)))
         assertEquals("048", closed.mascot(nightActive = false))
     }
+
+    /**
+     * FB3-1 (14.12.2026): «лимит час, отыграл час — блокируется, а в меню пишет 0 минут из 1 часа».
+     * Большая карточка показывала остаток без слова «осталось» — «0 мин из 1 ч» читалось как «потрачено 0».
+     */
+    @Test
+    fun heroSaysLeftAndSpent() {
+        assertEquals(HeroText("осталось", "0 мин", "потратил 1 ч из 1 ч"), HeroText.of(t(games, 60, 60)))
+        assertEquals(HeroText("осталось", "20 мин", "потратил 40 мин из 1 ч"), HeroText.of(t(games, 60, 40)))
+        assertEquals(HeroText("осталось", "1 ч 30 мин", "потратил 0 мин из 1 ч 30 мин"), HeroText.of(t(games, 90)))
+        // Бонус родителя входит в «дано» (G1: дано 75, использовано 60, осталось 15)
+        assertEquals(HeroText("осталось", "15 мин", "потратил 1 ч из 1 ч 15 мин"), HeroText.of(GroupToday(games, 60, 15, 0, 3600)))
+    }
 }

@@ -56,6 +56,7 @@ import ru.atlas404.androidblock.control.PinDots
 import ru.atlas404.androidblock.control.TodayState
 import ru.atlas404.androidblock.data.PinResult
 import ru.atlas404.androidblock.domain.GroupToday
+import ru.atlas404.androidblock.domain.HeroText
 import ru.atlas404.androidblock.domain.MyTimeLayout
 import ru.atlas404.androidblock.domain.NightInterval
 import ru.atlas404.androidblock.domain.Piggy
@@ -216,9 +217,12 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
                         if (closest.closedToday) {
                             OutlinedText("Сегодня нельзя", 34.sp)
                         } else {
-                            // FB2-6: «из 1 ч 30 мин» — отдельной строкой под крупным числом, целиком
-                            OutlinedText(nb(if (closest.timeUp) "0 мин" else TimeText.seconds(closest.remainingSec)), 44.sp, shrinkToFit = true)
-                            LobbyText("из ${nb(TimeText.minutes(closest.givenMin))}", 15.sp)
+                            // FB3-1: «осталось» над крупным числом, под ним «потратил X из Y» (иначе «0 мин из 1 ч»
+                            // читалось как «потрачено 0»); FB2-6: значения времени не рвутся посреди
+                            val h = HeroText.of(closest)
+                            LobbyText(h.label, 15.sp, weight = FontWeight.ExtraBold)
+                            OutlinedText(nb(h.big), 44.sp, shrinkToFit = true)
+                            LobbyText(heroSub(closest), 15.sp)
                         }
                         EnergyBar(fractionLeft(closest), c.barTop, c.barBottom, height = 30.dp, ticks = (closest.givenMin / 15).coerceIn(1, 12))
                     }
@@ -235,6 +239,10 @@ private fun minuteOfDay(ms: Long): Int {
     val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
     return t.hour * 60 + t.minute
 }
+
+/** «потратил 1 ч из 1 ч 30 мин» — переносится только между словами, значения времени целиком (FB2-6). */
+private fun heroSub(g: GroupToday): String =
+    "потратил ${nb(TimeText.minutes((g.usedSec / 60).toInt()))} из ${nb(TimeText.minutes(g.givenMin))}"
 
 /** Неразрывные пробелы внутри значения времени: «1 ч 30 мин» переносится только целиком (FB2-6). */
 private fun nb(text: String): String = text.replace(' ', '\u00A0')

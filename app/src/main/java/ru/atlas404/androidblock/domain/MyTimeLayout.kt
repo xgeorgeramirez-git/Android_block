@@ -25,3 +25,17 @@ data class MyTimeLayout(val hero: GroupToday?, val list: List<GroupToday>) {
         }
     }
 }
+
+/**
+ * Подписи большой карточки «Моё время» (FB3-1): «осталось» над крупным числом, под ним «потратил X из Y».
+ * Без слова «осталось» «0 мин из 1 ч» читалось как «потрачено 0 из часа», хотя время вышло.
+ */
+data class HeroText(val label: String, val big: String, val sub: String) {
+    companion object {
+        fun of(g: GroupToday): HeroText = HeroText(
+            "осталось",
+            if (g.timeUp) "0 мин" else TimeText.seconds(g.remainingSec),
+            "потратил ${TimeText.minutes((g.usedSec / 60).toInt())} из ${TimeText.minutes(g.givenMin)}",
+        )
+    }
+}
