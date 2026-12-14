@@ -23,14 +23,25 @@ data class Warning(
  */
 data class Upcoming(val secondsLeft: Long, val id: String)
 
-/** R4, FR-14, R-4: предупреждения только для группы приложения на экране, каждое — один раз. */
+/** R4, FR-14, R-4: предупреждения для приложения на экране (группа; свободное — только ночь, FB4-1), каждое — один раз. */
 object Warnings {
     /**
      * [fgGroup] — группа приложения на экране (null — не из группы или защищено). [firstMin] — «первое предупреждение»
      * (по умолчанию 5), второе всегда 1. [fired] — уже показанные ключи. [day] — ключ дня `YYYY-MM-DD`.
      */
-    fun due(fgGroup: GroupToday?, night: Upcoming?, breakSoon: Upcoming?, firstMin: Int, fired: Set<String>, day: String): List<Warning> {
-        if (fgGroup == null) return emptyList()
+    fun due(fgGroup: GroupToday?, night: Upcoming?, breakSoon: Upcoming?, firstMin: Int, fired: Set<String>, day: String): List<Warning> =
+        due(fgGroup, false, night, breakSoon, firstMin, fired, day)
+
+    /**
+     * FB4-1: [fgFree] — на экране свободное приложение вне групп со значком, которое ночью закроется (не защищённое,
+     * не запрещённое): ему — только предупреждение о запретных часах (groupId = null). Ключ ночи общий для всех
+     * приложений — одна ночь предупреждается один раз, куда бы ребёнок ни перешёл.
+     */
+    fun due(fgGroup: GroupToday?, fgFree: Boolean, night: Upcoming?, breakSoon: Upcoming?, firstMin: Int, fired: Set<String>, day: String): List<Warning> {
+        if (fgGroup == null) {
+            if (!fgFree || night == null) return emptyList()
+            return listOfNotNull(pick(WarnKind.NIGHT, null, night.secondsLeft, firstMin, fired, "$day:N:${night.id}"))
+        }
         val gid = fgGroup.group.id
         val out = ArrayList<Warning>()
         if (!fgGroup.closedToday) {
@@ -51,7 +62,7 @@ object Warnings {
     fun due(fgGroup: GroupToday?, secondsToNight: Long?, secondsToBreak: Long?, firstMin: Int, fired: Set<String>, day: String): List<Warning> =
         due(fgGroup, secondsToNight?.let { Upcoming(it, "0") }, secondsToBreak?.let { Upcoming(it, "0") }, firstMin, fired, day)
 
-    private fun pick(kind: WarnKind, gid: Long, left: Long, firstMin: Int, fired: Set<String>, prefix: String): Warning? {
+    private fun pick(kind: WarnKind, gid: Long?, left: Long, firstMin: Int, fired: Set<String>, prefix: String): Warning? {
         if (left <= 0) return null
         val keyOne = "$prefix:1"
         val keyFirst = "$prefix:$firstMin"

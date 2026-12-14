@@ -144,4 +144,31 @@ class WarningsTest {
         val w = Warnings.due(gamesUsed(600L), Upcoming(300L, "29425380"), none, 5, fired, day)
         assertEquals(listOf(Warning(WarnKind.NIGHT, 1L, 5, 300L, "2026-12-09:N:29425380:5")), w)
     }
+
+    // FB4-1: запретные часы закрывают и свободные приложения вне групп — им тоже «через 5 минут» и плашка за 1 минуту.
+    // Ловит: Warnings.due выходит сразу, если приложение на экране не из группы.
+    @Test
+    fun freeAppGetsNightWarningFiveMinutes() {
+        val w = Warnings.due(null, fgFree = true, night = Upcoming(300L, "100"), breakSoon = Upcoming(300L, "1"), firstMin = 5, fired = emptySet(), day = day)
+        assertEquals(listOf(Warning(WarnKind.NIGHT, null, 5, 300L, "2026-12-09:N:100:5")), w)
+    }
+
+    @Test
+    fun freeAppNightOneMinuteAfterFive() {
+        val w = Warnings.due(null, fgFree = true, night = Upcoming(59L, "100"), breakSoon = none, firstMin = 5, fired = setOf("2026-12-09:N:100:5"), day = day)
+        assertEquals(listOf(Warning(WarnKind.NIGHT, null, 1, 59L, "2026-12-09:N:100:1", listOf("2026-12-09:N:100:5"))), w)
+    }
+
+    @Test
+    fun freeAppSameNightKeyAsGroupNoRepeat() {
+        // Ребёнок ушёл из игры в калькулятор: предупреждение о той же ночи уже было — второго нет
+        val fired = Warnings.due(gamesUsed(0L), Upcoming(290L, "100"), none, 5, emptySet(), day).map { it.key }.toSet()
+        assertEquals(emptyList<Warning>(), Warnings.due(null, fgFree = true, night = Upcoming(280L, "100"), breakSoon = none, firstMin = 5, fired = fired, day = day))
+    }
+
+    @Test
+    fun notFreeAndNotGroupNothing() {
+        // Защищённое (звонилка) или системное окно без значка — предупреждений нет
+        assertEquals(emptyList<Warning>(), Warnings.due(null, fgFree = false, night = Upcoming(300L, "100"), breakSoon = none, firstMin = 5, fired = emptySet(), day = day))
+    }
 }
