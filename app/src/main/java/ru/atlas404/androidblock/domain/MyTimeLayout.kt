@@ -27,7 +27,7 @@ data class MyTimeLayout(val hero: GroupToday?, val list: List<GroupToday>) {
 }
 
 /**
- * Подписи большой карточки «Моё время» (FB3-1): «осталось» над крупным числом, под ним «потратил X из Y».
+ * Подписи большой карточки «Моё время» (FB3-2): «осталось» над крупным числом, под ним «потратил X из Y».
  * Без слова «осталось» «0 мин из 1 ч» читалось как «потрачено 0 из часа», хотя время вышло.
  */
 data class HeroText(val label: String, val big: String, val sub: String) {

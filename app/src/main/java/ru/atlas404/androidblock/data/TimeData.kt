@@ -92,7 +92,11 @@ data class UsageDay(
     val seconds: Long,
 )
 
-/** Сообщение от родителя (FR-17). sticker — код стикера («017») или null. */
+/**
+ * Сообщение от родителя (FR-17). Функция убрана из программы 09.12.2026 по решению заказчицы — до версии
+ * из двух приложений (ребёнок и родитель); таблица оставлена, чтобы не менять базу (схема v2) и пригодиться потом.
+ * sticker — код стикера («017») или null.
+ */
 @Entity(tableName = "parent_message")
 data class ParentMessage(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

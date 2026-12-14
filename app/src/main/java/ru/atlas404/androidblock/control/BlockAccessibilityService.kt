@@ -116,17 +116,6 @@ class BlockAccessibilityService : AccessibilityService() {
             }
             // В самой программе «Добавлено» показывает её экран — плашка не нужна (ревью M2, п. 17)
             is EngineEvent.Added -> if (activeAppPackage() != packageName) plaques.added(e.text)
-            is EngineEvent.Message -> {
-                if (plaques.messageShown) return
-                // Не поверх окна блокировки и уборки недавних: карточка перехватила бы жест (AB-31, ревью M2, п. 10)
-                if (overlay.isShown || cleanupActive) return
-                val active = activeAppPackage()
-                // Родитель пишет сообщение в программе — показываем, когда он из неё уйдёт
-                if (active == packageName) return
-                if (active != null && active in snapshot().comms && hasActiveAppWindow(active)) return
-                scope.launch { Graph.messages.markShown(e.message) }
-                plaques.showMessage(e.message) { m -> scope.launch { Graph.messages.ack(m) } }
-            }
         }
     }
 
@@ -258,14 +247,12 @@ class BlockAccessibilityService : AccessibilityService() {
             ru.atlas404.androidblock.DebugLog.i("окно уступает связи: $pkg")
             ru.atlas404.androidblock.DebugLog.i("окно блокировки убрано: вперёд вышел $pkg")
             overlay.hide()
-            if (::plaques.isInitialized) { plaques.hidePlaque(); plaques.hideMessage() }
+            if (::plaques.isInitialized) plaques.hidePlaque()
             return
         }
-        // Плашка за 1 минуту и сообщение тоже уступают звонку/SMS (R-16, AB-11, ревью M2, п. 1);
-        // непрочитанное сообщение покажется снова позже
+        // Плашка за 1 минуту тоже уступает звонку/SMS (R-16, AB-11, ревью M2, п. 1)
         if (pkg in snap.comms && hasActiveAppWindow(pkg) && ::plaques.isInitialized) {
             plaques.hidePlaque()
-            plaques.hideMessage()
         }
         // Новый запуск блокируется всегда, даже в паузе после кнопки (ревью M1, N1)
         val decision = BlockDecision.decide(pkg, blocked, snap.protected)
@@ -806,7 +793,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (current === this) current = null
         ru.atlas404.androidblock.Diagnostics.log(EventType.SERVICE_UNBIND, "служба контроля отключена системой")
         if (::overlay.isInitialized) overlay.hide()
-        if (::plaques.isInitialized) { plaques.hidePlaque(); plaques.hideMessage() }
+        if (::plaques.isInitialized) plaques.hidePlaque()
         if (ControlTransition.of(Watchdog.previous(this), false) == Transition.TURNED_OFF) {
             // B-6: запись «контроль выключен» — сразу и с ожиданием (не дольше 1,5 с): процесс может умереть
             // сразу после отключения, и запись во «временной» корутине терялась

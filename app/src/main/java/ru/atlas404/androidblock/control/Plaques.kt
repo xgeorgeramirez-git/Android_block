@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ru.atlas404.androidblock.MainActivity
-import ru.atlas404.androidblock.data.ParentMessage
 import ru.atlas404.androidblock.domain.TimeText
 import ru.atlas404.androidblock.domain.WarnKind
 import ru.atlas404.androidblock.ui.lobby.Coin
@@ -60,18 +59,12 @@ class Plaques(private val service: AccessibilityService) {
 
     private var plaque by mutableStateOf<Plaque?>(null)
     private var plaqueRoot: View? = null
-    private var message by mutableStateOf<ParentMessage?>(null)
-    private var messageRoot: View? = null
 
     /** Для S-сценариев. */
     val plaqueShown get() = plaqueRoot != null
-    val messageShown get() = messageRoot != null
 
     private val plaqueView by lazy {
         owner.composeView(service) { plaque?.let { PlaqueContent(it) } }
-    }
-    private val messageView by lazy {
-        owner.composeView(service) { message?.let { MessageContent(it) } }
     }
 
     fun lastMinute(kind: WarnKind, groupName: String?, secondsLeft: Long, piggyHelps: Boolean, groupId: Long?) {
@@ -105,41 +98,8 @@ class Plaques(private val service: AccessibilityService) {
         plaqueVisible = false
     }
 
-    /** FR-17: карточка поверх экрана; «Понял» — в журнал. */
-    fun showMessage(m: ParentMessage, onAck: (ParentMessage) -> Unit) {
-        if (messageRoot != null) return
-        message = m
-        ackHandler = onAck
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            // Тёмный фон сообщения — и под строкой состояния (как окно блокировки); от панели навигации — отступ
-            if (android.os.Build.VERSION.SDK_INT >= 28) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                fitInsetsTypes = android.view.WindowInsets.Type.navigationBars()
-            }
-        }
-        runCatching { wm.addView(messageView, lp) }.onSuccess { messageRoot = messageView; messageVisible = true }
-    }
-
-    fun hideMessage() {
-        val v = messageRoot ?: return
-        runCatching { wm.removeView(v) }
-        messageRoot = null
-        messageVisible = false
-    }
-
-    private var ackHandler: (ParentMessage) -> Unit = {}
-
     fun destroy() {
         hidePlaque()
-        hideMessage()
         owner.destroy()
     }
 
@@ -204,31 +164,10 @@ class Plaques(private val service: AccessibilityService) {
         }
     }
 
-    @Composable
-    private fun MessageContent(m: ParentMessage) {
-        Box(Modifier.fillMaxSize().lobbyBackground(dim = 0.62f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(18.dp), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.fillMaxWidth().lobbyPanel(radius = 26.dp).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (m.sticker != null) Sticker(m.sticker, 150.dp, animate = true, loops = 0)
-                LobbyText("Сообщение от родителя", 15.sp, Color(0xFFFFD54A), align = TextAlign.Center)
-                OutlinedText(m.text, if (m.text.length > 120) 20.sp else 26.sp, align = TextAlign.Center, maxLines = 12, modifier = Modifier.fillMaxWidth())
-                LobbyButton("Понял", LobbyButtonKind.GOLD, {
-                    hideMessage()
-                    ackHandler(m)
-                }, Modifier.fillMaxWidth())
-            }
-        }
-    }
-
     companion object {
         /** Для S-сценариев: последняя показанная плашка; что сейчас на экране. */
         @Volatile var lastShown: String? = null
         @Volatile var plaqueVisible = false
-            private set
-        @Volatile var messageVisible = false
             private set
     }
 }

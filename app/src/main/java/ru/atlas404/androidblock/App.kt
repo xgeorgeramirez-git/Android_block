@@ -26,8 +26,6 @@ object Graph {
         private set
     lateinit var time: ru.atlas404.androidblock.data.TimeStore
         private set
-    lateinit var messages: ru.atlas404.androidblock.data.MessageStore
-        private set
 
     @Synchronized
     fun init(context: Context) {
@@ -39,7 +37,6 @@ object Graph {
         groups = ru.atlas404.androidblock.data.GroupStore(db, events)
         m2 = ru.atlas404.androidblock.data.M2Settings(db.settings())
         time = ru.atlas404.androidblock.data.TimeStore(db, events)
-        messages = ru.atlas404.androidblock.data.MessageStore(db.messages(), events)
         initialized = true
     }
 }

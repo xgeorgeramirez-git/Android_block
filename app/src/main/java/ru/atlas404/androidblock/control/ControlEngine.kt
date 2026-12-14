@@ -94,7 +94,6 @@ sealed interface EngineEvent {
     data class LastMinute(val warning: Warning, val groupName: String?, val piggyHelps: Boolean) : EngineEvent
     data class Added(val text: String) : EngineEvent
     data class BlockNow(val pkg: String) : EngineEvent
-    data class Message(val message: ru.atlas404.androidblock.data.ParentMessage) : EngineEvent
 }
 
 /**
@@ -425,9 +424,6 @@ object ControlEngine {
                 warn(w, fgGroup, state)
             }
         }
-
-        // FR-17: непрочитанное сообщение от родителя — когда экран включён и разблокирован (R-15)
-        if (screenOn) Graph.messages.pending()?.let { _events.tryEmit(EngineEvent.Message(it)) }
 
         // Закрыть приложение на экране, если время вышло / начались запретные часы / перерыв
         if (fg != null) {

@@ -217,7 +217,7 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
                         if (closest.closedToday) {
                             OutlinedText("Сегодня нельзя", 34.sp)
                         } else {
-                            // FB3-1: «осталось» над крупным числом, под ним «потратил X из Y» (иначе «0 мин из 1 ч»
+                            // FB3-2: «осталось» над крупным числом, под ним «потратил X из Y» (иначе «0 мин из 1 ч»
                             // читалось как «потрачено 0»); FB2-6: значения времени не рвутся посреди
                             val h = HeroText.of(closest)
                             LobbyText(h.label, 15.sp, weight = FontWeight.ExtraBold)

@@ -281,9 +281,10 @@ private fun GroupEditor(groupId: Long?, onBack: () -> Unit) {
     }
 }
 
-// ---------- Правила: копилка, запретные часы, перерыв, сообщение ----------
+// ---------- Правила: копилка, запретные часы, перерыв ----------
+// (Сообщение ребёнку убрано 09.12.2026 по решению заказчицы — до версии из двух приложений, ТЗ FR-17)
 
-private enum class RulesPage { LIST, PIGGY, NIGHT, BREAK, MESSAGE }
+private enum class RulesPage { LIST, PIGGY, NIGHT, BREAK }
 
 @Composable
 fun RulesTab() {
@@ -294,7 +295,6 @@ fun RulesTab() {
         RulesPage.PIGGY -> PiggyScreen(back)
         RulesPage.NIGHT -> NightScreen(back)
         RulesPage.BREAK -> BreakScreen(back)
-        RulesPage.MESSAGE -> MessageScreen(back)
     }
 }
 
@@ -303,7 +303,6 @@ private fun RulesList(open: (RulesPage) -> Unit) {
     val s by ControlEngine.state.collectAsState()
     val scope = rememberCoroutineScope()
     val (toast, show) = rememberToast()
-    val recent by Graph.messages.observeRecent(1).collectAsState(initial = emptyList())
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Правила", style = Adult.h1)
         RuleRow({ Coin(26.dp) }, "Копилка: ${TimeText.minutes(s.piggy)}", "${TimeText.minutes(s.piggyPerTen)} за каждые 10 неистраченных") { open(RulesPage.PIGGY) }
@@ -319,16 +318,6 @@ private fun RulesList(open: (RulesPage) -> Unit) {
             { Dot(Color(0xFFE88A00), 16) }, "Перерыв на отдых",
             if (s.breakCfg.enabled) "После ${TimeText.minutes(s.breakCfg.playMin)} — отдых ${TimeText.minutes(s.breakCfg.restMin)}" else "Выключен",
         ) { open(RulesPage.BREAK) }
-        val last = recent.firstOrNull()
-        RuleRow(
-            { Dot(Adult.Blue, 16) }, "Сообщение ребёнку",
-            when {
-                last == null -> "Написать"
-                last.ackAt != null -> "Последнее прочитано в ${TimeText.hhmm(localTime(last.ackAt))}"
-                last.shownAt != null -> "Последнее показано, ещё не прочитано"
-                else -> "Последнее ждёт показа"
-            },
-        ) { open(RulesPage.MESSAGE) }
         Text("Правила действуют на «Игры», «Соцсети» и ваши группы. «Учёба» не закрывается запретными часами и перерывом и не идёт в копилку.", style = Adult.small)
         Toast(toast)
     }
@@ -536,63 +525,6 @@ private fun BreakScreen(onBack: () -> Unit) {
         }
         Toast(toast)
     }
-}
-
-/** Сообщение ребёнку (FR-17): текст до 300 знаков, стикер (решение А) или «Без стикера». */
-@Composable
-private fun MessageScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val codes = remember { StickerCache.all(context) }
-    var text by remember { mutableStateOf("") }
-    var sticker by remember { mutableStateOf<String?>("017") }
-    val recent by Graph.messages.observeRecent(5).collectAsState(initial = emptyList())
-    val scope = rememberCoroutineScope()
-    val (toast, show) = rememberToast()
-    androidx.activity.compose.BackHandler { onBack() }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BackTitle("Сообщение ребёнку", onBack)
-        OutlinedTextField(value = text, onValueChange = { text = it.take(300) }, label = { Text("Текст") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-        Text("${text.length} / 300", style = Adult.small, modifier = Modifier.align(Alignment.End))
-        AdultButton("Показать ребёнку", primary = true, enabled = text.isNotBlank()) {
-            scope.launch {
-                Graph.messages.send(text, sticker)
-                ControlEngine.poke()
-                text = ""
-                show("Сообщение появится на экране ребёнка")
-            }
-        }
-        Text("Появится поверх экрана сразу, как вы выйдете из программы, или когда ребёнок включит экран.", style = Adult.small)
-        Toast(toast)
-        recent.firstOrNull()?.let { m ->
-            Text(
-                "Последнее: «${m.text.take(40)}» — " + when {
-                    m.ackAt != null -> "прочитано в ${TimeText.hhmm(localTime(m.ackAt))}"
-                    m.shownAt != null -> "показано, ещё не прочитано"
-                    else -> "ждёт показа"
-                },
-                style = Adult.small.copy(color = if (m.ackAt != null) Adult.Green else Adult.Muted),
-            )
-        }
-        Text("Стикер", style = Adult.h2)
-        LazyVerticalGrid(columns = GridCells.Fixed(4), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            item {
-                StickerCell(sticker == null, "Без стикера", { sticker = null }) { Text("Без стикера", style = Adult.small, textAlign = TextAlign.Center) }
-            }
-            items(codes) { c ->
-                StickerCell(sticker == c, "Стикер $c", { sticker = c }) { Sticker(c, 56.dp) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StickerCell(selected: Boolean, desc: String, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        Modifier.height(72.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) Adult.BlueBg else Color.White)
-            .border(if (selected) 2.dp else 1.dp, if (selected) Adult.Blue else Adult.Line, RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = desc },
-        contentAlignment = Alignment.Center,
-    ) { content() }
 }
 
 /** Настройки M2 (FR-8): имя ребёнка (решение Г), первое предупреждение (1–15 мин). */
