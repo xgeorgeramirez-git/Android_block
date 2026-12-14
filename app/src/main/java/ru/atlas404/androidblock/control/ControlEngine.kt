@@ -77,6 +77,8 @@ data class TodayState(
     val night: List<NightInterval> = emptyList(),
     val nightUntil: LocalDateTime? = null,
     val nightWaived: Boolean = false,
+    /** FB4-4: один (слитый) интервал сегодня для плитки «Нельзя» — идущий или ближайший. */
+    val nightTile: NightInterval? = null,
     val breakCfg: BreakConfig = BreakConfig(),
     val breakMessage: String = M2Settings.DEFAULT_BREAK_MSG,
     val breakUntilMs: Long? = null,
@@ -401,6 +403,7 @@ object ControlEngine {
             night = night,
             nightUntil = nightUntil,
             nightWaived = st.nightWaived,
+            nightTile = NightHours.tileInterval(night, weekday, nowLocal.hour * 60 + nowLocal.minute),
             breakCfg = cfg,
             breakMessage = m2.breakMessage(),
             breakUntilMs = breakUntil,

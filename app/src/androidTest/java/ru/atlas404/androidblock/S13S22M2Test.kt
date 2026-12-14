@@ -85,6 +85,7 @@ class S13S22M2Test {
         EngineTestHook.usage = null
         EngineTestHook.intervals = null
         EngineTestHook.foreground = null
+        runBlocking { Graph.time.saveNight(emptyList()) } // запретные часы одного сценария не должны попасть в другой
         refresh()
         Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive && !BlockAccessibilityService.stopInProgress }
         if (BlockOverlay.visible) runCatching { Device.click("Понятно") }
@@ -117,6 +118,64 @@ class S13S22M2Test {
         assertEquals("«Соцсети» не один раз в списке", 1, Device.ui.findObjects(by("card-SOCIAL")).size)
         Device.toParentPin()
         assertTrue("«Настройки (родитель)» не ведут к PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN", 5_000))
+    }
+
+    /** Запретные часы как в базе заказчицы после 0.2.2: на каждый день 21:00–08:00 и 21:00–13:00 (запись напрямую, мимо слияния). */
+    private fun customerNightRows() = runBlocking {
+        Graph.time.saveNight(emptyList())
+        val db = Graph.db.openHelper.writableDatabase
+        for (d in 1..7) {
+            db.execSQL("INSERT INTO night_interval (weekday, startMin, endMin) VALUES ($d, ${21 * 60}, ${8 * 60})")
+            db.execSQL("INSERT INTO night_interval (weekday, startMin, endMin) VALUES ($d, ${21 * 60}, ${13 * 60})")
+        }
+    }
+
+    /**
+     * S13d (FB4-3, FB4-4): днём у карточек групп «дано …» и «потратил …» — отдельными строками; плитка «Нельзя» —
+     * один слитый интервал «21:00–13:00» (в базе — двойной, как у заказчицы); плитки одной высоты.
+     */
+    @Test
+    fun s13d_myTimeDayCardsAndTiles() {
+        customerNightRows()
+        setup(at(2026, 12, 9, 16, 40), mapOf(app to 40.0))
+        Device.launchOwnApp()
+        assertTrue("нет «Привет, Миша!»: ${Device.describeScreen()}", Device.waitText("Привет, Миша!", 15_000))
+        fun exact(t: String) = Device.ui.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text(t)), 5_000) == true
+        assertTrue("«потратил» не отдельной строкой: ${Device.describeScreen()}", exact("потратил 0\u00A0мин"))
+        assertEquals("«дано» и «потратил» в одной строке", 0, Device.ui.findObjects(androidx.test.uiautomator.By.textContains(" · потратил")).size)
+        assertTrue("в плитке не один интервал 21:00–13:00: ${Device.describeScreen()}", exact("21:00–13:00"))
+        assertTrue("нет подписи «Нельзя»", exact("Нельзя"))
+        assertEquals("интервал повторяется", 0, Device.ui.findObjects(androidx.test.uiautomator.By.textContains("21:00–08:00")).size)
+        assertEquals(listOf(ru.atlas404.androidblock.domain.NightInterval(3, 21 * 60, 13 * 60)), ControlEngine.state.value.night.filter { it.weekday == 3 })
+        val night = Device.ui.findObject(androidx.test.uiautomator.By.res("tile-night"))
+        val brk = Device.ui.findObject(androidx.test.uiautomator.By.res("tile-break"))
+        assertTrue("нет плитки «Нельзя»", night != null)
+        if (brk != null) assertEquals("плитки разной высоты", night!!.visibleBounds.height(), brk.visibleBounds.height())
+        Device.screenshot("s13d-day-cards-tiles")
+    }
+
+    /**
+     * S13c (FB4-2, макет 0.2.3 «ночь — вариант Б»): в запретные часы «Моё время» — одна фиолетовая карточка: «Запретные часы»,
+     * «Сейчас нельзя», «Можно снова в 13:00», «Работают только звонки и сообщения»; карточек групп и плиток нет.
+     */
+    @Test
+    fun s13c_myTimeNight() {
+        customerNightRows()
+        setup(at(2026, 12, 9, 23, 10), mapOf(app to 40.0))
+        assertTrue("ночь не началась", ControlEngine.state.value.nightUntil != null)
+        Device.launchOwnApp()
+        assertTrue("нет «Привет, Миша!»: ${Device.describeScreen()}", Device.waitText("Привет, Миша!", 15_000))
+        assertTrue("нет «Запретные часы»: ${Device.describeScreen()}", Device.waitText("Запретные часы", 5_000))
+        assertTrue("нет «Сейчас нельзя»", Device.waitText("Сейчас нельзя", 3_000))
+        assertTrue("нет «Можно снова в 13:00»: ${Device.describeScreen()}", Device.waitText("Можно снова в\u00A013:00", 3_000))
+        assertTrue("нет «Работают только звонки и сообщения»", Device.waitText("Работают только звонки и сообщения", 3_000))
+        Device.screenshot("s13c-night")
+        fun by(tag: String) = androidx.test.uiautomator.By.res(tag)
+        assertEquals("нет ночной карточки", 1, Device.ui.findObjects(by("hero-night")).size)
+        for (tag in listOf("hero-GAMES", "card-SOCIAL", "card-STUDY", "tile-night", "tile-break")) {
+            assertEquals("ночью видно «$tag»", 0, Device.ui.findObjects(by(tag)).size)
+        }
+        assertFalse("ночью видно «осталось»: ${Device.describeScreen()}", Device.waitText("осталось", 1_000))
     }
 
     /** FB3-2/FB3-3: время «Игр» вышло — «осталось 0 мин», «потратил 1 ч из 1 ч», на полоске «Время вышло». */

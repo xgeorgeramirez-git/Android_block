@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import ru.atlas404.androidblock.domain.NightHours
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.atlas404.androidblock.Graph
@@ -118,9 +122,15 @@ fun MyTimeScreen(onParent: () -> Unit, initialSheet: ChildSheet = ChildSheet.NON
                 }
                 // FB2-1/FB2-5: большая карточка со смайликом — всегда «Игры», под ней остальные группы без смайлика и без повтора
                 val layout = MyTimeLayout.of(s.groups.map { it.today })
-                Hero(s, layout.hero, layout.mascot(s.nightUntil != null))
-                layout.list.forEach { GroupCard(it) }
-                NightBreakRow(s)
+                val night = s.nightUntil
+                if (night != null) {
+                    // FB4-2 (вариант Б макета 0.2.3): ночью закрыто всё — одна карточка, без «осталось» у групп и без плиток
+                    NightHero(TimeText.hhmm(night.toLocalTime()), layout.mascot(true))
+                } else {
+                    Hero(s, layout.hero, layout.mascot(false))
+                    layout.list.forEach { GroupCard(it) }
+                    NightBreakRow(s)
+                }
                 Box(Modifier.onGloballyPositioned { rulesY = it.positionInParent().y.toInt() }) { MyRules(s) }
             }
             BottomBar(
@@ -184,11 +194,10 @@ fun PiggyPill(minutes: Int) {
     }
 }
 
-/** Главная панель: «Игры» (FB2-1, иначе группа, где осталось меньше всего), талисман; ночью — «Сейчас нельзя»; в перерыв — «Перерыв». */
+/** Главная панель: «Игры» (FB2-1, иначе группа, где осталось меньше всего), талисман; в перерыв — «Перерыв». Ночью — [NightHero]. */
 @Composable
 private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
     Box(Modifier.fillMaxWidth().testTag("hero-${closest?.group?.kind ?: "none"}").lobbyPanel(Lobby.PanelMain, Lobby.PanelMainHi, 24.dp).padding(14.dp)) {
-        val night = s.nightUntil
         val brk = s.breakUntilMs
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,11 +211,6 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
                 }
                 val leftLine = closest?.takeIf { !it.closedToday && !it.timeUp }?.let { "Останется ${nb(TimeText.seconds(it.remainingSec))}" }
                 when {
-                    night != null -> {
-                        OutlinedText("Сейчас нельзя", 34.sp)
-                        LobbyText("Запретные часы. Можно снова в ${TimeText.hhmm(night.toLocalTime())}", 15.sp)
-                        if (leftLine != null) LobbyText(leftLine, 14.sp, Color(0xFFD9D3FF))
-                    }
                     brk != null -> {
                         OutlinedText("Перерыв до ${ControlEngine.hm(minuteOfDay(brk))}", 30.sp)
                         LobbyText(s.breakMessage, 14.sp)
@@ -235,6 +239,28 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
     }
 }
 
+/**
+ * FB4-2, макет plans/design-0.2.3/mock-my-time.png (ночь, вариант Б): фиолетовая карточка — луна, «Запретные часы»,
+ * «Сейчас нельзя», «Можно снова в …», «Работают только звонки и сообщения», талисман.
+ */
+@Composable
+private fun NightHero(until: String, mascot: String) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 230.dp).testTag("hero-night").lobbyPanel(Lobby.Night, Lobby.NightHi, 24.dp).padding(horizontal = 14.dp, vertical = 16.dp)) {
+        Sticker(mascot, 118.dp, Modifier.align(Alignment.TopEnd).padding(top = 28.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlyphBadge(Glyphs.Moon, Lobby.NightAccent, 30.dp, 18.dp)
+                LobbyText("Запретные часы", 18.sp, Color.White, FontWeight.ExtraBold)
+            }
+            OutlinedText("Сейчас нельзя", 36.sp, modifier = Modifier.padding(end = 112.dp))
+            LobbyText("Можно снова в\u00A0$until", 16.sp, NightSub)
+            LobbyText("Работают только звонки и сообщения", 14.sp, NightSub, FontWeight.SemiBold, modifier = Modifier.padding(end = 100.dp))
+        }
+    }
+}
+
+private val NightSub = Color(0xFFD9D3FF)
+
 private fun minuteOfDay(ms: Long): Int {
     val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
     return t.hour * 60 + t.minute
@@ -257,12 +283,14 @@ private fun GroupCard(g: GroupToday) {
             GlyphBadge(glyphOf(g.group.kind), c.badge)
             Column(Modifier.weight(1f)) {
                 LobbyText(g.group.name, 17.sp, Color.White, FontWeight.ExtraBold)
-                LobbyText(
-                    if (g.closedToday) "сегодня нельзя"
-                    // FB2-6: время не рвётся посреди («1 ч 47» / «мин») — неразрывные пробелы внутри значения
-                    else "дано ${nb(TimeText.minutes(g.givenMin))} · потратил ${nb(TimeText.minutes((g.usedSec / 60).toInt()))}",
-                    12.sp, weight = FontWeight.SemiBold,
-                )
+                if (g.closedToday) {
+                    LobbyText("сегодня нельзя", 12.sp, weight = FontWeight.SemiBold)
+                } else {
+                    // FB4-3: «дано» и «потратил» — каждое своей строкой (одной строкой переносилось посреди: «… потратил» / «0 мин»);
+                    // FB2-6: время не рвётся посреди — неразрывные пробелы внутри значения
+                    LobbyText("дано ${nb(TimeText.minutes(g.givenMin))}", 12.sp, weight = FontWeight.SemiBold)
+                    LobbyText("потратил ${nb(TimeText.minutes((g.usedSec / 60).toInt()))}", 12.sp, weight = FontWeight.SemiBold)
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
                 LobbyText("осталось", 14.sp)
@@ -273,42 +301,49 @@ private fun GroupCard(g: GroupToday) {
     }
 }
 
+/**
+ * FB4-4, макет 0.2.3 (днём): плитки «Нельзя» и «Перерыв через» — одной высоты 64dp, значок 32dp, подпись и значение
+ * по одной строке; в «Нельзя» — один слитый интервал сегодня («21:00–13:00»), а не все подряд.
+ */
 @Composable
 private fun NightBreakRow(s: TodayState) {
-    val nightText = ControlEngine.nightTodayText(s)
+    val nightValue: Pair<String, String>? = when {
+        s.nightWaived && s.night.isNotEmpty() -> "Запрет снят" to "сегодня"
+        s.nightTile != null -> "Нельзя" to NightHours.text(s.nightTile)
+        else -> null
+    }
     val brk = s.breakUntilMs
     val toBreak = s.secondsToBreak
-    if (nightText == null && !s.breakCfg.enabled) return
+    if (nightValue == null && !s.breakCfg.enabled) return
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (nightText != null) {
-            Row(
-                Modifier.weight(1f).lobbyPanel(Lobby.Night, Lobby.NightHi, 18.dp).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlyphBadge(Glyphs.Moon, Lobby.NightAccent)
-                LobbyText(nightText, 14.sp, Color.White, FontWeight.ExtraBold)
-            }
+        if (nightValue != null) {
+            Tile(Glyphs.Moon, Lobby.NightAccent, nightValue.first, nightValue.second, Modifier.weight(1f).testTag("tile-night"), night = true)
         }
         if (s.breakCfg.enabled) {
-            Row(
-                Modifier.weight(1f).lobbyPanel(radius = 18.dp).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlyphBadge(Glyphs.Pause, Lobby.Break)
-                Column {
-                    LobbyText(if (brk != null) "Перерыв до" else "Перерыв через", 12.sp)
-                    OutlinedText(
-                        when {
-                            brk != null -> ControlEngine.hm(minuteOfDay(brk))
-                            toBreak != null -> TimeText.seconds(toBreak)
-                            else -> TimeText.minutes(s.breakCfg.playMin)
-                        },
-                        16.sp,
-                    )
-                }
+            val value = when {
+                brk != null -> ControlEngine.hm(minuteOfDay(brk))
+                toBreak != null -> TimeText.seconds(toBreak)
+                else -> TimeText.minutes(s.breakCfg.playMin)
             }
+            Tile(Glyphs.Pause, Lobby.Break, if (brk != null) "Перерыв до" else "Перерыв через", nb(value), Modifier.weight(1f).testTag("tile-break"))
+        }
+    }
+}
+
+@Composable
+private fun Tile(icon: androidx.compose.ui.graphics.vector.ImageVector, badge: Color, label: String, value: String, modifier: Modifier, night: Boolean = false) {
+    Row(
+        modifier.height(64.dp).then(if (night) Modifier.lobbyPanel(Lobby.Night, Lobby.NightHi, 18.dp) else Modifier.lobbyPanel(radius = 18.dp)).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlyphBadge(icon, badge, 32.dp, 18.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (night) NightSub else Lobby.Sub),
+            )
+            OutlinedText(value, 15.sp, maxLines = 1, shrinkToFit = true)
         }
     }
 }
@@ -319,7 +354,7 @@ private fun MyRules(s: TodayState) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedText("Мои правила", 24.sp)
         s.groups.forEach { g -> RuleSection(glyphOf(g.today.group.kind), colorsOf(g.today.group.kind).badge, g.today.group.name, Rules.weekText(g.weekLimits)) }
-        RuleSection(Glyphs.Moon, Lobby.NightAccent, "Запретные часы", Rules.nightText(s.night) + listOf("Учёба, звонки и свободные приложения работают"))
+        RuleSection(Glyphs.Moon, Lobby.NightAccent, "Запретные часы", Rules.nightText(s.night) + listOf("Работают только звонки и сообщения"))
         RuleSection(
             Glyphs.Pause, Lobby.Break, "Перерыв на отдых",
             if (s.breakCfg.enabled) listOf("После ${TimeText.minutes(s.breakCfg.playMin)} игр и соцсетей — отдых ${TimeText.minutes(s.breakCfg.restMin)}", "Учёба не считается")
