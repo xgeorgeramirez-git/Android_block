@@ -417,17 +417,21 @@ object ControlEngine {
 
         // FR-14: предупреждения — когда на экране приложение группы (R-4) или свободное, которое ночью закроется (FB4-1)
         val toNight = nightNext?.let { java.time.Duration.between(nowLocal, it).seconds }
-        val fgFree = fg != null && fgGroup == null && nightWouldClose(fg)
-        if ((fgGroup != null || fgFree) && screenOn) {
+        // AB-59: «кого предупредить» — из того же вердикта, что «кого закрыть» (с подставленной ночью): защищённое (R8),
+        // даже положенное в группу, и режим «Ограничения сняты» предупреждений не получают (ревью FB4, I-3, P-1)
+        val nv = fg?.let { nightVerdict(it) }
+        val warnGroup = if (nv != null && !nv.allowed) fgGroup else null
+        val fgFree = fgGroup == null && nv != null && nv.reasons == setOf(Reason.NIGHT)
+        if ((warnGroup != null || fgFree) && screenOn) {
             val nightSoon = if (toNight != null && nightNext != null) {
                 ru.atlas404.androidblock.domain.Upcoming(toNight, nightNext.atZone(zone).toEpochSecond().div(60).toString())
             } else null
-            val breakSoon = if (fgGroup != null && fgGroup.group.restricted && secToBreak != null) ru.atlas404.androidblock.domain.Upcoming(secToBreak, (br.count + 1).toString()) else null
-            val due = Warnings.due(fgGroup, fgFree, nightSoon, breakSoon, m2.warnFirst(), fired, day)
+            val breakSoon = if (warnGroup != null && warnGroup.group.restricted && secToBreak != null) ru.atlas404.androidblock.domain.Upcoming(secToBreak, (br.count + 1).toString()) else null
+            val due = Warnings.due(warnGroup, fgFree, nightSoon, breakSoon, m2.warnFirst(), fired, day)
             for (w in due) {
                 fired += w.key
                 fired += w.alsoMark
-                warn(w, fgGroup, state)
+                warn(w, warnGroup, state)
             }
         }
 
@@ -515,11 +519,11 @@ object ControlEngine {
         )
     }
 
-    /** FB4-1: закроют ли приложение запретные часы (свободное со значком, не защищённое, не запрещённое, не режим родителя). */
-    private fun nightWouldClose(pkg: String): Boolean {
+    /** Вердикт для [pkg], как если бы сейчас шли запретные часы: что из него закроется (FB4-1, AB-59). */
+    private fun nightVerdict(pkg: String): Verdict {
         val s = _state.value
         val active = ::app.isInitialized && ParentModeRepo.isActive(app)
-        val v = Verdicts.of(
+        return Verdicts.of(
             VerdictInput(
                 pkg = pkg,
                 protected = protectedPkgs,
@@ -532,7 +536,6 @@ object ControlEngine {
                 launchable = launchablePkgs,
             ),
         )
-        return v.reasons == setOf(ru.atlas404.androidblock.domain.Reason.NIGHT)
     }
 
     /** Тексты окна по времени (FR-15, макет M2). null — причина не про время (запрещено — прежнее окно). */

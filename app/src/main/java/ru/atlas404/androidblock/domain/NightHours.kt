@@ -33,8 +33,8 @@ object NightHours {
 
     /**
      * FB4-5: перекрывающиеся и стыкующиеся интервалы одного дня недели сливаются в один (21:00–08:00 + 21:00–13:00 →
-     * 21:00–13:00); разные дни не сливаются; объединение длиннее суток не сливается (один интервал его не выразит —
-     * ничего не теряем). Порядок — по дню недели, затем по началу. Время, когда закрыто, не меняется.
+     * 21:00–13:00); разные дни не сливаются; объединение в сутки и длиннее не сливается (один интервал «с … до …» его не выразит,
+     * а «07:00–07:00» редактор считает ошибкой — ревью FB4, I-1; ничего не теряем). Порядок — по дню недели, затем по началу. Время, когда закрыто, не меняется.
      */
     fun normalize(list: List<NightInterval>): List<NightInterval> {
         val out = ArrayList<NightInterval>()
@@ -44,7 +44,7 @@ object NightHours {
             for (iv in items.sortedWith(compareBy({ it.startMin }, { extEnd(it) }))) {
                 val s = iv.startMin
                 val e = extEnd(iv)
-                if (curS >= 0 && s <= curE && maxOf(curE, e) - curS <= 1440) {
+                if (curS >= 0 && s <= curE && maxOf(curE, e) - curS < 1440) {
                     curE = maxOf(curE, e)
                 } else {
                     if (curS >= 0) out += back(day, curS, curE)
@@ -57,7 +57,7 @@ object NightHours {
         return out
     }
 
-    private fun back(day: Int, s: Int, e: Int) = NightInterval(day, s, if (e - s >= 1440) s else e % 1440)
+    private fun back(day: Int, s: Int, e: Int) = NightInterval(day, s, e % 1440)
 
     /** FB4-4: плитка «Нельзя» — один интервал сегодня: идущий или ближайший; если все прошли — последний. */
     fun tileInterval(list: List<NightInterval>, weekday: Int, nowMin: Int): NightInterval? {

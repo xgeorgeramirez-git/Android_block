@@ -46,7 +46,7 @@ class NightPlanTest {
 
     @Test
     fun weekdaysOffLeavesWeekend() {
-        val p = NightPlan.of(weekdays + weekend).setGroup(NightPlan.WEEKDAYS, null)
+        val p = NightPlan.of(weekdays + weekend).groupOff(NightPlan.WEEKDAYS)
         assertEquals(weekend, p.toIntervals())
         assertFalse(p.isOn(NightPlan.WEEKDAYS))
         assertNull(p.common(NightPlan.WEEKDAYS))
@@ -85,10 +85,40 @@ class NightPlanTest {
     }
 
     @Test
-    fun weekdayChangeAfterDifferentDaysReplacesSecondIntervalsToo() {
-        // «Будни: одно время на все будни» — дневной интервал среды тоже заменяется (так и подписано на экране)
-        val p = NightPlan.of(weekdays).addSecond(3).setGroup(NightPlan.WEEKDAYS, sp("22:00", "07:00"))
-        assertEquals((1..5).map { iv(it, "22:00", "07:00") }, p.toIntervals())
+    fun lessonsIntervalKeptWhenWeekdaysNightChanged() {
+        // Ревью FB4 (I-2): у будней ночь 21:00–07:00 и уроки 08:30–13:30 (пример ТЗ R17). Карточка «Будни» — про ночь;
+        // правка ночи заменяет ночь и НЕ трогает уроки (было: показывались уроки, правка стирала ночь).
+        val list = (1..5).flatMap { listOf(iv(it, "21:00", "07:00"), iv(it, "08:30", "13:30")) }
+        val p = NightPlan.of(list)
+        assertEquals(sp("21:00", "07:00"), p.common(NightPlan.WEEKDAYS))
+        assertTrue(p.uniform(NightPlan.WEEKDAYS))
+        assertEquals(listOf(sp("08:30", "13:30")), p.extra(NightPlan.WEEKDAYS))
+        assertFalse(p.edited(3))
+        val q = p.setGroup(NightPlan.WEEKDAYS, sp("22:00", "07:00"))
+        assertEquals((1..5).flatMap { listOf(iv(it, "08:30", "13:30"), iv(it, "22:00", "07:00")) }, q.toIntervals())
+    }
+
+    @Test
+    fun weekdaysOffClearsLessonsToo() {
+        val list = (1..5).flatMap { listOf(iv(it, "21:00", "07:00"), iv(it, "08:30", "13:30")) }
+        assertEquals(emptyList<NightInterval>(), NightPlan.of(list).groupOff(NightPlan.WEEKDAYS).toIntervals())
+    }
+
+    @Test
+    fun secondIntervalOnOneDayMarksOnlyThatDay() {
+        val p = NightPlan.of(weekdays).addSecond(3)
+        assertTrue(p.edited(3))
+        assertFalse(p.edited(2))
+        assertFalse(p.uniform(NightPlan.WEEKDAYS))
+        assertEquals(sp("21:00", "07:00"), p.common(NightPlan.WEEKDAYS))
+    }
+
+    @Test
+    fun sameIntervalsMeansNotChanged() {
+        // Ревью FB4 (M-1): включить и выключить «Выходные» — изменений нет
+        val p = NightPlan.of(weekdays)
+        assertTrue(p.sameAs(p.setGroup(NightPlan.WEEKEND, NightPlan.DEFAULT).groupOff(NightPlan.WEEKEND)))
+        assertFalse(p.sameAs(p.setGroup(NightPlan.WEEKEND, NightPlan.DEFAULT)))
     }
 
     @Test

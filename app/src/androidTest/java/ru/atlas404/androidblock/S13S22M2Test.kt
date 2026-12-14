@@ -313,6 +313,24 @@ class S13S22M2Test {
         Device.screenshot("s16c-night-last-minute")
     }
 
+    /** S16e (ревью FB4, I-3, AB-59): защищённое (звонилка), положенное родителем в группу, перед ночью не получает предупреждений. */
+    @Test
+    fun s16e_protectedInGroupNoNightWarning() {
+        val d = dialer ?: return
+        runBlocking {
+            Graph.time.saveNight((1..5).map { NightInterval(it, 21 * 60, 7 * 60) })
+            Graph.rules.setGroup(d, "Телефон", group(GroupKind.STUDY), "Учёба")
+        }
+        EngineTestHook.foreground = { d }
+        Notifications.lastWarning = null
+        setup(at(2026, 12, 9, 20, 55), emptyMap())
+        runBlocking { Graph.rules.setGroup(d, "Телефон", group(GroupKind.STUDY), "Учёба") }
+        refresh()
+        assertTrue("звонилка не в группе", ControlEngine.state.value.pkgToGroup[d] != null)
+        assertFalse("защищённое получило «через 5 минут»: ${Notifications.lastWarning}", Device.waitUntil(6_000) { Notifications.lastWarning != null })
+        runBlocking { Graph.rules.setStatus(d, "Телефон", ru.atlas404.androidblock.data.AppStatus.FREE) }
+    }
+
     /**
      * S16d (FB4-5, макет редактора 0.2.3): в базе — 21:00–08:00 и 21:00–13:00 (как у заказчицы); редактор показывает одно
      * время 21:00–13:00; «Будни: с» → лист → 22 → «Готово» → «Сохранить» → у будней ровно один интервал 22:00–13:00,

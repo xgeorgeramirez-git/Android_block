@@ -57,6 +57,14 @@ class NightNormalizeTest {
     }
 
     @Test
+    fun unionOfExactlyOneDayIsNotMerged() {
+        // Ревью FB4 (I-1): 21:00–07:00 + 07:00–21:00 = ровно сутки → было «07:00–07:00» и «Начало и конец совпадают»
+        val list = listOf(iv(1, "07:00", "21:00"), iv(1, "21:00", "07:00"))
+        assertEquals(list, NightHours.normalize(list))
+        assertEquals(null, NightPlan.of(list).problem())
+    }
+
+    @Test
     fun todayIntervalsAreMergedForDisplay() {
         val list = listOf(iv(1, "21:00", "08:00"), iv(1, "21:00", "13:00"))
         assertEquals(listOf(iv(1, "21:00", "13:00")), NightHours.todayIntervals(list, 1))

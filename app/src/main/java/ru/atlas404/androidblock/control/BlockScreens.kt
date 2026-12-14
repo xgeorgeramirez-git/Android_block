@@ -215,7 +215,8 @@ private fun LimitBlock(info: BlockInfo, closing: Boolean, added: String?, action
                 }
                 BlockKind.NIGHT -> {
                     LobbyButton("Пароль родителя", LobbyButtonKind.GOLD, { actions.touched(); open(Sheet.PIN_NIGHT) }, Modifier.fillMaxWidth())
-                    PiggyButton(info) {}
+                    // Ревью FB4 (M-6): у свободного приложения вне групп копилки нет — серая кнопка только путала бы
+                    if (info.groupId != null) PiggyButton(info) {}
                 }
                 BlockKind.BREAK -> {
                     LobbyButton("Пароль родителя", LobbyButtonKind.NAVY, { actions.touched(); open(Sheet.PIN_BREAK) }, Modifier.fillMaxWidth())

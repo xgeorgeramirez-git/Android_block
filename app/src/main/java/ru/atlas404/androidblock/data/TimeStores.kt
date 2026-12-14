@@ -188,11 +188,12 @@ class TimeStore(private val db: AppDatabase, private val log: EventLog) {
     suspend fun night(): List<NightInterval> = NightHours.normalize(dao.night().map { NightInterval(it.weekday, it.startMin, it.endMin) })
 
     suspend fun saveNight(list: List<NightInterval>) {
+        val norm = NightHours.normalize(list)
         db.withTransaction {
             dao.clearNight()
-            dao.insertNight(NightHours.normalize(list).map { NightEntity(weekday = it.weekday, startMin = it.startMin, endMin = it.endMin) })
+            dao.insertNight(norm.map { NightEntity(weekday = it.weekday, startMin = it.startMin, endMin = it.endMin) })
         }
-        log.add(EventType.NIGHT, "запретные часы изменены: ${list.size} интерв.")
+        log.add(EventType.NIGHT, "запретные часы изменены: ${norm.size} интерв.")
     }
 
     // ---- состояние дня

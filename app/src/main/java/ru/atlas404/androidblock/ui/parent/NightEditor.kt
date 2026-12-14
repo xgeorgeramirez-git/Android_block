@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -92,7 +94,9 @@ fun NightEditor(onBack: () -> Unit) {
         plan = p
     }
     val p = plan
-    val dirty = p != null && p != saved
+    var saving by remember { mutableStateOf(false) }
+    val sv = saved
+    val dirty = p != null && sv != null && !p.sameAs(sv) // по сохраняемым интервалам (ревью FB4, M-1)
     fun leave() {
         when {
             pick != null -> pick = null
@@ -104,22 +108,29 @@ fun NightEditor(onBack: () -> Unit) {
     }
     fun save(then: () -> Unit = {}) {
         val cur = plan ?: return
-        if (cur.problem() != null) return
+        if (cur.problem() != null || saving) return
+        saving = true // двойное нажатие — одно сохранение (ревью FB4, M-2)
         scope.launch {
-            val list = cur.toIntervals()
-            Graph.time.saveNight(list)
-            ControlEngine.poke()
-            val norm = NightPlan.of(list)
-            saved = norm
-            plan = norm
-            show("Изменения действуют сразу")
-            then()
+            try {
+                val list = cur.toIntervals()
+                Graph.time.saveNight(list)
+                ControlEngine.poke()
+                val norm = NightPlan.of(list)
+                saved = norm
+                plan = norm
+                show("Изменения действуют сразу")
+                then()
+            } finally {
+                saving = false
+            }
         }
     }
     androidx.activity.compose.BackHandler { leave() }
 
+    val sheetOpen = pick != null || dayEdit != null
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        Column(Modifier.fillMaxSize()) {
+        // Пока открыт лист — экранный чтец не уходит под затемнение (ревью FB4, M-4)
+        Column(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (p == null) {
                     BackTitle("Запретные часы", onBack)
@@ -153,7 +164,7 @@ fun NightEditor(onBack: () -> Unit) {
                     }
                     NightPage.DAYS -> {
                         BackTitle("Разное время по дням") { page = NightPage.MAIN }
-                        Text("У каждого дня одно время. Нажмите на день, чтобы изменить; переключатель — включить или выключить запрет в этот день.", style = Adult.muted)
+                        Text("Нажмите на день, чтобы изменить его время или добавить второй интервал; переключатель — включить или выключить запрет в этот день.", style = Adult.muted)
                         AdultCard {
                             (1..7).forEach { d -> DayRow(p, d, onOpen = { dayEdit = d }) { on -> plan = if (on) p.dayOn(d) else p.setDay(d, emptyList()) } }
                         }
@@ -162,7 +173,7 @@ fun NightEditor(onBack: () -> Unit) {
                 }
                 Toast(toast)
             }
-            if (p != null) SaveBar(p.problem(), dirty) { save() }
+            if (p != null) SaveBar(p.problem(), dirty, saving) { save() }
         }
         val d = dayEdit
         if (p != null && d != null && pick == null) {
@@ -190,11 +201,16 @@ fun NightEditor(onBack: () -> Unit) {
             }
         }
         if (askLeave) {
+            // Ревью FB4 (M-3): если сохранить нельзя — диалог говорит почему и предлагает исправить, а не закрывается молча
+            val problem = p?.problem()
             AlertDialog(
                 onDismissRequest = { askLeave = false },
-                title = { Text("Сохранить изменения?", style = Adult.title) },
-                text = { Text("Запретные часы изменены, но не сохранены.", style = Adult.body) },
-                confirmButton = { TextButton(onClick = { askLeave = false; save(onBack) }) { Text("Сохранить", style = Adult.link) } },
+                title = { Text(if (problem == null) "Сохранить изменения?" else "Изменения не сохранить", style = Adult.title) },
+                text = { Text(problem ?: "Запретные часы изменены, но не сохранены.", style = Adult.body) },
+                confirmButton = {
+                    if (problem == null) TextButton(onClick = { askLeave = false; save(onBack) }) { Text("Сохранить", style = Adult.link) }
+                    else TextButton(onClick = { askLeave = false }) { Text("Исправить", style = Adult.link) }
+                },
                 dismissButton = { TextButton(onClick = { askLeave = false; onBack() }) { Text("Не сохранять", style = Adult.link.copy(color = Adult.Muted)) } },
             )
         }
@@ -226,7 +242,7 @@ private fun Period(
                     onChange(p.setGroup(range, last[range] ?: NightPlan.DEFAULT))
                 } else {
                     span?.let { last[range] = it }
-                    onChange(p.setGroup(range, null))
+                    onChange(p.groupOff(range))
                 }
             }
         }
@@ -235,6 +251,8 @@ private fun Period(
                 TimeBox("с", span.startMin, Modifier.weight(1f).testTag("night-$tag-start")) { onPick(false) }
                 TimeBox("до", span.endMin, Modifier.weight(1f).testTag("night-$tag-end")) { onPick(true) }
             }
+            val extra = p.extra(range)
+            if (extra.isNotEmpty()) Text("Ещё днём: ${extra.joinToString(", ") { it.text }}", style = Adult.small)
             if (!p.uniform(range)) {
                 Text("Сейчас у дней разное время (см. «Разное время по дням»). Новое время здесь заменит его на всех днях.", style = Adult.small.copy(color = VIOLET))
             } else if (span.overnight) {
@@ -349,8 +367,9 @@ private fun TimePicker(title: String, initial: Int, onDone: (Int) -> Unit) {
 @Composable
 private fun Cell(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) Adult.Blue else Adult.Ground)
-            .clickable(role = Role.Button, onClick = onClick),
+        // Ревью FB4 (M-4): цель касания 48dp, «выбрано» слышно экранному чтецу
+        modifier.height(48.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) Adult.Blue else Adult.Ground)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = Adult.bodyStrong.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else Adult.Ink), textAlign = TextAlign.Center) }
 }
@@ -373,9 +392,16 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 
 /** «Сохранить» внизу; ошибка — над кнопкой. */
 @Composable
-private fun SaveBar(problem: String?, dirty: Boolean, onSave: () -> Unit) {
+private fun SaveBar(problem: String?, dirty: Boolean, saving: Boolean, onSave: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Color.White).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         problem?.let { Text(it, style = Adult.error) }
-        AdultButton(if (dirty || problem != null) "Сохранить" else "Сохранено", primary = true, enabled = dirty && problem == null, modifier = Modifier.testTag("night-save"), onClick = onSave)
+        AdultButton(
+            when {
+                saving -> "Сохраняю…"
+                dirty || problem != null -> "Сохранить"
+                else -> "Сохранено"
+            },
+            primary = true, enabled = dirty && problem == null && !saving, modifier = Modifier.testTag("night-save"), onClick = onSave,
+        )
     }
 }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -315,7 +317,8 @@ private fun NightBreakRow(s: TodayState) {
     val brk = s.breakUntilMs
     val toBreak = s.secondsToBreak
     if (nightValue == null && !s.breakCfg.enabled) return
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Ревью FB4 (M-7): высота — не меньше 64dp и одинаковая у обеих плиток (по самой высокой) — крупный шрифт не обрезается
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (nightValue != null) {
             Tile(Glyphs.Moon, Lobby.NightAccent, nightValue.first, nightValue.second, Modifier.weight(1f).testTag("tile-night"), night = true)
         }
@@ -333,12 +336,12 @@ private fun NightBreakRow(s: TodayState) {
 @Composable
 private fun Tile(icon: androidx.compose.ui.graphics.vector.ImageVector, badge: Color, label: String, value: String, modifier: Modifier, night: Boolean = false) {
     Row(
-        modifier.height(64.dp).then(if (night) Modifier.lobbyPanel(Lobby.Night, Lobby.NightHi, 18.dp) else Modifier.lobbyPanel(radius = 18.dp)).padding(horizontal = 10.dp),
+        modifier.fillMaxHeight().heightIn(min = 64.dp).then(if (night) Modifier.lobbyPanel(Lobby.Night, Lobby.NightHi, 18.dp) else Modifier.lobbyPanel(radius = 18.dp)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlyphBadge(icon, badge, 32.dp, 18.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 style = TextStyle(fontFamily = Lobby.Rubik, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (night) NightSub else Lobby.Sub),

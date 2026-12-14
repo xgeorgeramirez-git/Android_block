@@ -14,29 +14,33 @@ data class NightSpan(val startMin: Int, val endMin: Int) {
 data class NightPlan(val days: Map<Int, List<NightSpan>>) {
     fun day(d: Int): List<NightSpan> = days[d].orEmpty()
 
-    /** Время группы дней: самое частое первое время среди дней с запретом (при равенстве — раньше в неделе). */
-    fun common(range: IntRange): NightSpan? {
-        val firsts = range.mapNotNull { day(it).firstOrNull() }
-        if (firsts.isEmpty()) return null
-        val counts = firsts.groupingBy { it }.eachCount()
-        val best = counts.values.max()
-        return firsts.first { counts[it] == best }
-    }
+    /** Главный (ночной) интервал дня: через полночь, иначе самый поздний. Дневной (уроки) — не главный (ревью FB4, I-2). */
+    fun main(d: Int): NightSpan? = day(d).lastOrNull { it.overnight } ?: day(d).lastOrNull()
 
-    /** У всех дней группы одно и то же (не больше одного интервала) — «Разное время» не нужно. */
-    fun uniform(range: IntRange): Boolean {
-        val first = day(range.first)
-        return first.size <= 1 && range.all { day(it) == first }
-    }
+    /** Время группы дней: самое частое главное время среди дней с запретом (при равенстве — раньше в неделе). */
+    fun common(range: IntRange): NightSpan? = mode(range.mapNotNull { main(it) })
+
+    /** Кроме главного, у всех дней группы одинаково ещё (дневной интервал) — для подписи «Ещё днём: …». */
+    fun extra(range: IntRange): List<NightSpan> =
+        if (uniform(range)) day(range.first).filter { it != main(range.first) } else emptyList()
+
+    /** У всех дней группы одно и то же — подпись «у дней разное время» не нужна. */
+    fun uniform(range: IntRange): Boolean = range.all { day(it) == day(range.first) }
 
     fun isOn(range: IntRange): Boolean = range.any { day(it).isNotEmpty() }
 
-    /** День отличается от своей группы («изменено» в «Разное время по дням»). */
-    fun edited(d: Int): Boolean = day(d) != listOfNotNull(common(groupOf(d)))
+    /** День отличается от большинства дней своей группы («изменено» в «Разное время по дням»). */
+    fun edited(d: Int): Boolean {
+        val g = groupOf(d)
+        return day(d) != mode(g.map { day(it) })
+    }
 
-    /** Одно время на все дни группы ([span] = null — запрета нет). Заменяет и вторые интервалы этих дней. */
-    fun setGroup(range: IntRange, span: NightSpan?): NightPlan =
-        NightPlan(days + range.associateWith { listOfNotNull(span) })
+    /** Новое главное время на все дни группы — ЗАМЕНЯЕТ ночной интервал, дневные (уроки) остаются. */
+    fun setGroup(range: IntRange, span: NightSpan): NightPlan =
+        NightPlan(days + range.associateWith { d -> norm(d, day(d).filter { it != main(d) } + span) })
+
+    /** Выключить запрет на все дни группы (и ночь, и дневные интервалы). */
+    fun groupOff(range: IntRange): NightPlan = NightPlan(days + range.associateWith { emptyList<NightSpan>() })
 
     fun setDay(d: Int, spans: List<NightSpan>): NightPlan = NightPlan(days + (d to norm(d, spans)))
 
@@ -45,6 +49,9 @@ data class NightPlan(val days: Map<Int, List<NightSpan>>) {
 
     /** «Добавить второй интервал» — дневной, на время уроков 08:30–13:30 (пример ТЗ R17). */
     fun addSecond(d: Int): NightPlan = setDay(d, day(d) + LESSONS)
+
+    /** Те же запреты, что у [other] (сравнение по сохраняемым интервалам, а не по виду в редакторе — ревью FB4, M-1). */
+    fun sameAs(other: NightPlan): Boolean = toIntervals() == other.toIntervals()
 
     fun toIntervals(): List<NightInterval> =
         NightHours.normalize((1..7).flatMap { d -> day(d).map { NightInterval(d, it.startMin, it.endMin) } })
@@ -59,6 +66,13 @@ data class NightPlan(val days: Map<Int, List<NightSpan>>) {
         val DEFAULT = NightSpan(21 * 60, 7 * 60)
         val LESSONS = NightSpan(8 * 60 + 30, 13 * 60 + 30)
         val MINUTES = listOf(0, 15, 30, 45)
+
+        private fun <T> mode(items: List<T>): T? {
+            if (items.isEmpty()) return null
+            val counts = items.groupingBy { it }.eachCount()
+            val best = counts.values.max()
+            return items.first { counts[it] == best }
+        }
 
         fun groupOf(d: Int): IntRange = if (d in WEEKEND) WEEKEND else WEEKDAYS
 
