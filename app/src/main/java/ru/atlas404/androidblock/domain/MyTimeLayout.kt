@@ -37,5 +37,8 @@ data class HeroText(val label: String, val big: String, val sub: String) {
             if (g.timeUp) "0 мин" else TimeText.seconds(g.remainingSec),
             "потратил ${TimeText.minutes((g.usedSec / 60).toInt())} из ${TimeText.minutes(g.givenMin)}",
         )
+
+        /** Надпись на пустой полоске (FB3-3): «Время вышло»; «сегодня нельзя» подписано отдельно. */
+        fun barLabel(g: GroupToday): String? = if (g.timeUp) "Время вышло" else null
     }
 }

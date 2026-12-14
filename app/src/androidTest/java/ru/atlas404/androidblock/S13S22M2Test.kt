@@ -119,6 +119,17 @@ class S13S22M2Test {
         assertTrue("«Настройки (родитель)» не ведут к PIN: ${Device.describeScreen()}", Device.waitText("Введите PIN", 5_000))
     }
 
+    /** FB3-2/FB3-3: время «Игр» вышло — «осталось 0 мин», «потратил 1 ч из 1 ч», на полоске «Время вышло». */
+    @Test
+    fun s13b_myTimeTimeUp() {
+        setup(at(2026, 12, 9, 18, 20), mapOf(app to 60.0))
+        Device.launchOwnApp()
+        assertTrue("нет «Привет, Миша!»: ${Device.describeScreen()}", Device.waitText("Привет, Миша!", 15_000))
+        assertTrue("нет «потратил 1 ч из 1 ч»: ${Device.describeScreen()}", Device.waitText("потратил 1\u00A0ч из 1\u00A0ч", 5_000))
+        assertTrue("нет «Время вышло» на полоске: ${Device.describeScreen()}", Device.waitText("Время вышло", 5_000))
+        Device.screenshot("s13b-time-up")
+    }
+
     /** S14 (G1): время вышло → окно ≤ 1 с; «Попросить ещё» → PIN → +15 → приложение снова открыто; бонус в журнале. */
     @Test
     fun s14_timeUpAndAskMore() {

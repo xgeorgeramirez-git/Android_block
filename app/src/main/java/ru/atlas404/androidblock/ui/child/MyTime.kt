@@ -224,7 +224,7 @@ private fun Hero(s: TodayState, closest: GroupToday?, mascot: String) {
                             OutlinedText(nb(h.big), 44.sp, shrinkToFit = true)
                             LobbyText(heroSub(closest), 15.sp)
                         }
-                        EnergyBar(fractionLeft(closest), c.barTop, c.barBottom, height = 30.dp, ticks = (closest.givenMin / 15).coerceIn(1, 12))
+                        EnergyBar(fractionLeft(closest), c.barTop, c.barBottom, height = 30.dp, ticks = (closest.givenMin / 15).coerceIn(1, 12), label = HeroText.barLabel(closest))
                     }
                     else -> OutlinedText("Сегодня без ограничений", 26.sp)
                 }
@@ -269,7 +269,7 @@ private fun GroupCard(g: GroupToday) {
                 OutlinedText(if (g.closedToday) "нельзя" else TimeText.seconds(g.remainingSec), 22.sp, color = c.light)
             }
         }
-        EnergyBar(fractionLeft(g), c.barTop, c.barBottom, height = 18.dp)
+        HeroText.barLabel(g).let { EnergyBar(fractionLeft(g), c.barTop, c.barBottom, height = if (it != null) 24.dp else 18.dp, label = it) }
     }
 }
 

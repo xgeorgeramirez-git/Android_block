@@ -219,7 +219,15 @@ fun LobbyButton(
 
 /** Шкала остатка как шкала энергии; ticks — деления (по 15 минут). */
 @Composable
-fun EnergyBar(fraction: Float, a: Color, b: Color, modifier: Modifier = Modifier, height: Dp = 22.dp, ticks: Int = 0) {
+fun EnergyBar(fraction: Float, a: Color, b: Color, modifier: Modifier = Modifier, height: Dp = 22.dp, ticks: Int = 0, label: String? = null) {
+    // FB3-3: надпись поверх пустой полоски («Время вышло»); деления тогда не рисуются, чтобы не резать текст
+    if (label != null) {
+        Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            EnergyBar(fraction, a, b, Modifier, height, ticks = 0)
+            LobbyText(label, (height.value * 0.5f).coerceIn(11f, 16f).sp, Color.White, FontWeight.ExtraBold)
+        }
+        return
+    }
     Canvas(modifier.fillMaxWidth().height(height)) {
         val h = size.height
         val r = CornerRadius(h / 2f)

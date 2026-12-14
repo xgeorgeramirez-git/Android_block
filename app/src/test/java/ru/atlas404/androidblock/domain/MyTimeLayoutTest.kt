@@ -85,4 +85,13 @@ class MyTimeLayoutTest {
         // Бонус родителя входит в «дано» (G1: дано 75, использовано 60, осталось 15)
         assertEquals(HeroText("осталось", "15 мин", "потратил 1 ч из 1 ч 15 мин"), HeroText.of(GroupToday(games, 60, 15, 0, 3600)))
     }
+
+    /** FB3-3 (14.12.2026): «может добавить „время вышло“ — надпись там, где полоска». */
+    @Test
+    fun emptyBarSaysTimeIsUp() {
+        assertEquals("Время вышло", HeroText.barLabel(t(games, 60, 60)))
+        assertEquals("Время вышло", HeroText.barLabel(t(social, 30, 31)))
+        assertNull(HeroText.barLabel(t(games, 60, 59)))
+        assertNull("«сегодня нельзя» — своя надпись", HeroText.barLabel(t(social, 0)))
+    }
 }
