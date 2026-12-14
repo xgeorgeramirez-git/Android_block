@@ -585,8 +585,9 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         performGlobalAction(GLOBAL_ACTION_HOME)
-        if (info != null) overlay.showLimit(info) else overlay.show(SystemPackages.label(this, pkg))
+        // AB-63: момент блокировки — ДО показа окна: показ ставит флаг «окно видно», и S2 читает lastBlockAt сразу по флагу
         lastBlockAt = now
+        if (info != null) overlay.showLimit(info) else overlay.show(SystemPackages.label(this, pkg))
         ru.atlas404.androidblock.Diagnostics.log(EventType.BLOCK, "$pkg${if (newLaunch) "" else " (проверка экрана)"}${info?.let { " — ${it.kind}: ${it.title}" } ?: ""}")
         afterBlock(pkg)
         if (newLaunch) stuckCheck?.cancel()
