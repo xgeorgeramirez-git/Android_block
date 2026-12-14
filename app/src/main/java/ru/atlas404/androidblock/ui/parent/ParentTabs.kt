@@ -60,7 +60,6 @@ import ru.atlas404.androidblock.control.GroupNow
 import ru.atlas404.androidblock.data.M2Settings
 import ru.atlas404.androidblock.domain.BreakConfig
 import ru.atlas404.androidblock.domain.GroupKind
-import ru.atlas404.androidblock.domain.NightInterval
 import ru.atlas404.androidblock.domain.TimeText
 import ru.atlas404.androidblock.ui.child.Rules
 import ru.atlas404.androidblock.ui.lobby.Coin
@@ -293,7 +292,7 @@ fun RulesTab() {
     when (page) {
         RulesPage.LIST -> RulesList { page = it }
         RulesPage.PIGGY -> PiggyScreen(back)
-        RulesPage.NIGHT -> NightScreen(back)
+        RulesPage.NIGHT -> NightEditor(back)
         RulesPage.BREAK -> BreakScreen(back)
     }
 }
@@ -318,7 +317,7 @@ private fun RulesList(open: (RulesPage) -> Unit) {
             { Dot(Color(0xFFE88A00), 16) }, "Перерыв на отдых",
             if (s.breakCfg.enabled) "После ${TimeText.minutes(s.breakCfg.playMin)} — отдых ${TimeText.minutes(s.breakCfg.restMin)}" else "Выключен",
         ) { open(RulesPage.BREAK) }
-        Text("Правила действуют на «Игры», «Соцсети» и ваши группы. «Учёба» не закрывается запретными часами и перерывом и не идёт в копилку.", style = Adult.small)
+        Text("Запретные часы закрывают всё, кроме звонков, сообщений, будильника и этой программы. Перерыв и копилка — для «Игр», «Соцсетей» и ваших групп; «Учёба» в них не считается.", style = Adult.small)
         Toast(toast)
     }
 }
@@ -396,83 +395,6 @@ private fun PiggyScreen(onBack: () -> Unit) {
 private fun dayText(day: String): String = runCatching {
     java.time.LocalDate.parse(day).format(java.time.format.DateTimeFormatter.ofPattern("EE, d MMM", java.util.Locale("ru")))
 }.getOrDefault(day)
-
-/** Запретные часы (R17): интервалы по дням недели, через полночь; «Как в понедельник — на все будни»; снять на сегодня. */
-@Composable
-private fun NightScreen(onBack: () -> Unit) {
-    val s by ControlEngine.state.collectAsState()
-    val list = remember(s.night) { mutableStateListOf(*s.night.toTypedArray()) }
-    var adding by remember { mutableStateOf<Int?>(null) }
-    var start by remember { mutableIntStateOf(21 * 60) }
-    var end by remember { mutableIntStateOf(7 * 60) }
-    val scope = rememberCoroutineScope()
-    val (toast, show) = rememberToast()
-    androidx.activity.compose.BackHandler { onBack() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BackTitle("Запретные часы", onBack)
-        Text("В эти часы закрыты «Игры», «Соцсети» и ваши группы. Учёба, звонки, SMS и свободные приложения работают. Интервал может идти через полночь.", style = Adult.muted)
-        AdultCard {
-            DAY_NAMES.forEachIndexed { i, d ->
-                val wd = i + 1
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(d, style = Adult.bodyStrong, modifier = Modifier.width(40.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val day = list.filter { it.weekday == wd }
-                        if (day.isEmpty()) Text("нет", style = Adult.muted)
-                        day.forEach { n ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${ControlEngine.hm(n.startMin)}–${ControlEngine.hm(n.endMin)}", style = Adult.bodyStrong.copy(color = Color(0xFF3D2FB0)), modifier = Modifier.weight(1f))
-                                TextButton(onClick = { list.remove(n) }) { Text("Убрать") }
-                            }
-                        }
-                    }
-                    TextButton(onClick = { adding = wd }) { Text("+ Время") }
-                }
-            }
-        }
-        val a = adding
-        if (a != null) {
-            AdultCard {
-                Text("${DAY_NAMES[a - 1]}: новый интервал", style = Adult.h2)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("с", style = Adult.muted, modifier = Modifier.width(32.dp))
-                    Stepper(ControlEngine.hm(start), { start = (start - 30 + 1440) % 1440 }, { start = (start + 30) % 1440 })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("до", style = Adult.muted, modifier = Modifier.width(32.dp))
-                    Stepper(ControlEngine.hm(end), { end = (end - 30 + 1440) % 1440 }, { end = (end + 30) % 1440 })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdultButton("Отмена", primary = false, modifier = Modifier.weight(1f)) { adding = null }
-                    AdultButton("Добавить", primary = true, modifier = Modifier.weight(1f), enabled = start != end) {
-                        list += NightInterval(a, start, end)
-                        adding = null
-                    }
-                }
-            }
-        }
-        AdultButton("Как в понедельник — на все будни", primary = false) {
-            val mon = list.filter { it.weekday == 1 }
-            list.removeAll { it.weekday in 2..5 }
-            for (wd in 2..5) mon.forEach { list += it.copy(weekday = wd) }
-        }
-        AdultCard {
-            Text("Только сегодня", style = Adult.h2)
-            Text("Копилка и «+15» запретные часы не снимают — только эта кнопка. Запишется в журнал.", style = Adult.small)
-            AdultButton(if (s.nightWaived) "Сегодня запретные часы сняты" else "Сегодня запретные часы не действуют", primary = false, enabled = !s.nightWaived) {
-                scope.launch { ControlEngine.waiveNight(); show("Сегодня запретные часы не действуют") }
-            }
-        }
-        AdultButton("Сохранить", primary = true) {
-            scope.launch {
-                Graph.time.saveNight(list.toList())
-                ControlEngine.poke()
-                show("Изменения действуют сразу")
-            }
-        }
-        Toast(toast)
-    }
-}
 
 /** Перерыв на отдых (R18). */
 @Composable

@@ -313,6 +313,48 @@ class S13S22M2Test {
         Device.screenshot("s16c-night-last-minute")
     }
 
+    /**
+     * S16d (FB4-5, макет редактора 0.2.3): в базе — 21:00–08:00 и 21:00–13:00 (как у заказчицы); редактор показывает одно
+     * время 21:00–13:00; «Будни: с» → лист → 22 → «Готово» → «Сохранить» → у будней ровно один интервал 22:00–13:00,
+     * выходные не тронуты. Ловит: правка добавляет второй интервал вместо замены («старое и новое»).
+     */
+    @Test
+    fun s16d_nightEditorReplaces() {
+        customerNightRows()
+        setup(at(2026, 12, 9, 16, 0), emptyMap())
+        Device.launchOwnApp()
+        Device.toParentPin()
+        Device.enterPinUntilInside(TestState.PIN)
+        Device.click("Правила")
+        assertTrue("нет вкладки «Правила»: ${Device.describeScreen()}", Device.waitText("Перерыв на отдых", 8_000))
+        Device.click("Запретные часы")
+        assertTrue("нет редактора: ${Device.describeScreen()}", Device.waitText("Будни", 8_000))
+        fun res(tag: String) = Device.ui.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.res(tag)), 5_000)
+            ?: error("нет «$tag»: ${Device.describeScreen()}")
+        fun textOf(tag: String) = res(tag).findObject(androidx.test.uiautomator.By.textContains(":"))?.text
+        assertEquals("21:00", textOf("night-wd-start"))
+        assertEquals("13:00", textOf("night-wd-end"))
+        Device.screenshot("s16d-night-editor")
+        res("night-wd-start").click()
+        assertTrue("нет листа выбора: ${Device.describeScreen()}", Device.waitText("Будни: с какого часа", 5_000))
+        res("picker-hour-22").click()
+        assertEquals("22:00", res("picker-value").text)
+        Thread.sleep(300)
+        Device.screenshot("s16d-picker")
+        res("picker-done").click()
+        assertTrue("время не заменилось: ${Device.describeScreen()}", Device.waitUntil(5_000) { textOf("night-wd-start") == "22:00" })
+        res("night-save").click()
+        val expected = (1..5).map { NightInterval(it, 22 * 60, 13 * 60) } + (6..7).map { NightInterval(it, 21 * 60, 13 * 60) }
+        assertTrue(
+            "в базе не по одному интервалу: ${runBlocking { Graph.time.night() }}",
+            Device.waitUntil(8_000) { runBlocking { Graph.db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM night_interval").use { c -> c.moveToFirst(); c.getInt(0) } } == 7 },
+        )
+        assertEquals(expected, runBlocking { Graph.time.night() })
+        res("night-days").click()
+        assertTrue("нет «Разное время по дням»: ${Device.describeScreen()}", Device.waitText("Нажмите на день", 5_000))
+        Device.screenshot("s16d-days")
+    }
+
     /** S17 (G10): 45 мин игры подряд → перерыв с таймером. */
     @Test
     fun s17_break() {
