@@ -199,6 +199,61 @@ class S13S22M2Test {
         assertEquals(null, ControlEngine.state.value.nightUntil)
     }
 
+    /** Сделать [pkg] свободным приложением вне групп (FB4-1). */
+    private fun makeFree(pkg: String) = runBlocking { Graph.rules.setStatus(pkg, "Контакты", ru.atlas404.androidblock.data.AppStatus.FREE) }
+
+    /**
+     * S16b (FB4-1, G9, вариант Б): ночью закрыто всё со значком — свободное приложение вне групп тоже «Сейчас нельзя»;
+     * звонилка и будильник открываются (R8). Ловит: ночь закрывает только группы; защищённое закрыто ночью.
+     */
+    @Test
+    fun s16b_nightClosesFreeAppNotDialerOrAlarm() {
+        runBlocking { Graph.time.saveNight((1..5).map { NightInterval(it, 21 * 60, 7 * 60) }) }
+        setup(at(2026, 12, 9, 21, 30), emptyMap())
+        makeFree(app)
+        refresh()
+        assertEquals("приложение не свободное", null, ControlEngine.state.value.pkgToGroup[app])
+        Device.launchApp(app)
+        assertTrue("ночью свободное не закрыто: ${Device.describeScreen()}", Device.waitUntil(5_000) { BlockOverlay.visible })
+        assertTrue("нет «Сейчас нельзя»: ${Device.describeScreen()}", Device.waitText("Сейчас нельзя", 5_000))
+        assertTrue("нет «Работают только звонки и сообщения»", Device.waitText("Работают только звонки и сообщения", 3_000))
+        Device.screenshot("s16b-night-free")
+        Device.waitUntil(30_000) { !BlockAccessibilityService.cleanupActive }
+        Device.click("Понятно")
+        Device.waitUntil(6_000) { !BlockOverlay.visible }
+        val protectedApps = listOfNotNull(
+            dialer,
+            Device.resolvePackage(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)),
+        ).distinct()
+        Device.metric("S16b: защищённые для проверки ночью — $protectedApps")
+        for (p in protectedApps) {
+            assertTrue("$p ночью закрыт двигателем", ControlEngine.verdict(p).allowed)
+            Device.launchApp(p)
+            Thread.sleep(2_500)
+            assertFalse("$p ночью закрыт: ${Device.describeScreen()}", BlockOverlay.visible)
+            Device.ui.pressHome()
+        }
+    }
+
+    /** S16c (FB4-1, G9): свободное приложение на экране в 20:55 — «Через 5 минут начнутся запретные часы», в 20:59 — плашка. */
+    @Test
+    fun s16c_nightWarningForFreeApp() {
+        runBlocking { Graph.time.saveNight((1..5).map { NightInterval(it, 21 * 60, 7 * 60) }) }
+        EngineTestHook.foreground = { app }
+        Notifications.lastWarning = null
+        Plaques.lastShown = null
+        setup(at(2026, 12, 9, 20, 55), emptyMap())
+        makeFree(app)
+        refresh()
+        assertTrue("нет уведомления за 5 мин до ночи: ${Notifications.lastWarning}", Device.waitUntil(8_000) { Notifications.lastWarning == "Через 5 минут начнутся запретные часы" })
+        EngineTestHook.now = { at(2026, 12, 9, 20, 59) + 15_000L }
+        refresh()
+        assertTrue("нет плашки за 1 мин до ночи: ${Plaques.lastShown}", Device.waitUntil(8_000) { Plaques.lastShown == "last:NIGHT" })
+        Device.waitText("Через минуту запретные часы", 3_000)
+        Thread.sleep(300)
+        Device.screenshot("s16c-night-last-minute")
+    }
+
     /** S17 (G10): 45 мин игры подряд → перерыв с таймером. */
     @Test
     fun s17_break() {

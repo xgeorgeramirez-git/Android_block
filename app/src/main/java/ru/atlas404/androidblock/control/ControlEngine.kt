@@ -412,14 +412,15 @@ object ControlEngine {
         )
         _state.value = state
 
-        // FR-14: предупреждения — только когда приложение группы на экране (R-4)
+        // FR-14: предупреждения — когда на экране приложение группы (R-4) или свободное, которое ночью закроется (FB4-1)
         val toNight = nightNext?.let { java.time.Duration.between(nowLocal, it).seconds }
-        if (fgGroup != null && screenOn) {
+        val fgFree = fg != null && fgGroup == null && nightWouldClose(fg)
+        if ((fgGroup != null || fgFree) && screenOn) {
             val nightSoon = if (toNight != null && nightNext != null) {
                 ru.atlas404.androidblock.domain.Upcoming(toNight, nightNext.atZone(zone).toEpochSecond().div(60).toString())
             } else null
-            val breakSoon = if (fgGroup.group.restricted && secToBreak != null) ru.atlas404.androidblock.domain.Upcoming(secToBreak, (br.count + 1).toString()) else null
-            val due = Warnings.due(fgGroup, nightSoon, breakSoon, m2.warnFirst(), fired, day)
+            val breakSoon = if (fgGroup != null && fgGroup.group.restricted && secToBreak != null) ru.atlas404.androidblock.domain.Upcoming(secToBreak, (br.count + 1).toString()) else null
+            val due = Warnings.due(fgGroup, fgFree, nightSoon, breakSoon, m2.warnFirst(), fired, day)
             for (w in due) {
                 fired += w.key
                 fired += w.alsoMark
@@ -509,6 +510,26 @@ object ControlEngine {
                 launchable = launchablePkgs,
             ),
         )
+    }
+
+    /** FB4-1: закроют ли приложение запретные часы (свободное со значком, не защищённое, не запрещённое, не режим родителя). */
+    private fun nightWouldClose(pkg: String): Boolean {
+        val s = _state.value
+        val active = ::app.isInitialized && ParentModeRepo.isActive(app)
+        val v = Verdicts.of(
+            VerdictInput(
+                pkg = pkg,
+                protected = protectedPkgs,
+                blocked = blocked,
+                pkgToGroup = s.pkgToGroup,
+                groups = s.groups.associate { it.today.group.id to it.today },
+                nightUntilMs = Long.MAX_VALUE,
+                breakUntilMs = null,
+                parentMode = active,
+                launchable = launchablePkgs,
+            ),
+        )
+        return v.reasons == setOf(ru.atlas404.androidblock.domain.Reason.NIGHT)
     }
 
     /** Тексты окна по времени (FR-15, макет M2). null — причина не про время (запрещено — прежнее окно). */
@@ -641,14 +662,15 @@ object ControlEngine {
 
     // ---- предупреждения
 
-    private fun warn(w: Warning, g: GroupToday, s: TodayState) {
-        Graph.events.let { log -> scope.launch { log.add(EventType.LIMIT, "предупреждение: ${w.kind} ${w.thresholdMin} мин (${g.group.name})") } }
+    /** [g] = null — свободное приложение вне групп (FB4-1): бывает только предупреждение о ночи. */
+    private fun warn(w: Warning, g: GroupToday?, s: TodayState) {
+        Graph.events.let { log -> scope.launch { log.add(EventType.LIMIT, "предупреждение: ${w.kind} ${w.thresholdMin} мин (${g?.group?.name ?: "свободное приложение"})") } }
         if (w.thresholdMin == 1) {
-            _events.tryEmit(EngineEvent.LastMinute(w, g.group.name, w.kind == WarnKind.LIMIT && g.group.restricted && g.limitMin > 0 && s.piggy > 0 && s.nightUntil == null && s.breakUntilMs == null))
+            _events.tryEmit(EngineEvent.LastMinute(w, g?.group?.name, g != null && w.kind == WarnKind.LIMIT && g.group.restricted && g.limitMin > 0 && s.piggy > 0 && s.nightUntil == null && s.breakUntilMs == null))
             return
         }
         val text = when (w.kind) {
-            WarnKind.LIMIT -> "${g.group.name}: через ${TimeText.minuteWord(w.thresholdMin)} время закончится" to "Сохрани игру"
+            WarnKind.LIMIT -> "${g?.group?.name}: через ${TimeText.minuteWord(w.thresholdMin)} время закончится" to "Сохрани игру"
             WarnKind.NIGHT -> "Через ${TimeText.minuteWord(w.thresholdMin)} начнутся запретные часы" to "Сохрани игру"
             WarnKind.BREAK -> "Через ${TimeText.minuteWord(w.thresholdMin)} перерыв на ${TimeText.minutes(s.breakCfg.restMin)}" to "Сохрани игру"
         }
