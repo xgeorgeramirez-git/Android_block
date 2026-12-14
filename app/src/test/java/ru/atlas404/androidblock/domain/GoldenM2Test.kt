@@ -322,7 +322,8 @@ class GoldenM2Test {
         val w5 = Warnings.due(at2055[1L], upcoming("2026-12-09T20:55:00"), none, 5, emptySet(), day)
         assertEquals(WarnKind.NIGHT, w5.single().kind)
         assertEquals(5, w5.single().thresholdMin)
-        assertEquals(emptyList<Warning>(), Warnings.due(at2055[3L], upcoming("2026-12-09T20:55:00"), none, 5, emptySet(), day))
+        // FB4-1 (14.12.2026, ТЗ v0.13 R17, G9): ночь закрывает и «Учёбу» — ей тоже «через 5 минут»
+        assertEquals(WarnKind.NIGHT, Warnings.due(at2055[3L], upcoming("2026-12-09T20:55:00"), none, 5, emptySet(), day).single().kind)
 
         val at2059 = d.tick("2026-12-09T20:59:01")
         val w1 = Warnings.due(at2059[1L], upcoming("2026-12-09T20:59:01"), none, 5, setOf(w5.single().key), day).single()

@@ -85,7 +85,9 @@ class VerdictsTest {
     @Test
     fun studyClosedByOwnLimit() {
         val v = Verdicts.of(input(uchi, studyUsed = 7_200L, nightUntil = night))
-        assertEquals(setOf(Reason.TIME_UP), v.reasons)
+        // FB4-1 (решение заказчицы 14.12.2026): ночь закрывает и «Учёбу» — обе причины; главная — «время вышло»
+        assertEquals(setOf(Reason.TIME_UP, Reason.NIGHT), v.reasons)
+        assertEquals(Reason.TIME_UP, v.main)
         assertEquals(3L, v.groupId)
     }
 
