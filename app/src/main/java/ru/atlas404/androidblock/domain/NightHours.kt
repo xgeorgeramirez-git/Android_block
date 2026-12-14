@@ -24,9 +24,51 @@ object NightHours {
             .firstOrNull { it.start.isAfter(now) && !it.start.isAfter(limit) }?.start
     }
 
-    /** Интервалы, начинающиеся в день недели [weekday], по времени начала — для «Нельзя с 21:00 до 07:00». */
+    /** Интервалы, начинающиеся в день недели [weekday], слитые (FB4-5), по времени начала — для «Нельзя с 21:00 до 07:00». */
     fun todayIntervals(list: List<NightInterval>, weekday: Int): List<NightInterval> =
-        list.filter { it.weekday == weekday }.sortedBy { it.startMin }
+        normalize(list.filter { it.weekday == weekday })
+
+    /** Конец интервала в минутах от начала его дня (через полночь — больше 1440; start == end — сутки). */
+    private fun extEnd(iv: NightInterval): Int = if (iv.endMin > iv.startMin) iv.endMin else iv.endMin + 1440
+
+    /**
+     * FB4-5: перекрывающиеся и стыкующиеся интервалы одного дня недели сливаются в один (21:00–08:00 + 21:00–13:00 →
+     * 21:00–13:00); разные дни не сливаются; объединение длиннее суток не сливается (один интервал его не выразит —
+     * ничего не теряем). Порядок — по дню недели, затем по началу. Время, когда закрыто, не меняется.
+     */
+    fun normalize(list: List<NightInterval>): List<NightInterval> {
+        val out = ArrayList<NightInterval>()
+        for ((day, items) in list.groupBy { it.weekday }.toSortedMap()) {
+            var curS = -1
+            var curE = -1
+            for (iv in items.sortedWith(compareBy({ it.startMin }, { extEnd(it) }))) {
+                val s = iv.startMin
+                val e = extEnd(iv)
+                if (curS >= 0 && s <= curE && maxOf(curE, e) - curS <= 1440) {
+                    curE = maxOf(curE, e)
+                } else {
+                    if (curS >= 0) out += back(day, curS, curE)
+                    curS = s
+                    curE = e
+                }
+            }
+            if (curS >= 0) out += back(day, curS, curE)
+        }
+        return out
+    }
+
+    private fun back(day: Int, s: Int, e: Int) = NightInterval(day, s, if (e - s >= 1440) s else e % 1440)
+
+    /** FB4-4: плитка «Нельзя» — один интервал сегодня: идущий или ближайший; если все прошли — последний. */
+    fun tileInterval(list: List<NightInterval>, weekday: Int, nowMin: Int): NightInterval? {
+        val today = todayIntervals(list, weekday)
+        return today.firstOrNull { extEnd(it) > nowMin } ?: today.lastOrNull()
+    }
+
+    /** «21:00–13:00». */
+    fun text(iv: NightInterval): String = "${hm(iv.startMin)}–${hm(iv.endMin)}"
+
+    fun hm(min: Int): String = "%02d:%02d".format((min / 60) % 24, min % 60)
 
     private fun segments(list: List<NightInterval>, around: LocalDate, waived: Set<LocalDate>): List<Seg> {
         if (list.isEmpty()) return emptyList()

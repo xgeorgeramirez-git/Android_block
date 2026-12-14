@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.map
 import ru.atlas404.androidblock.domain.BreakConfig
 import ru.atlas404.androidblock.domain.GroupDef
 import ru.atlas404.androidblock.domain.GroupKind
+import ru.atlas404.androidblock.domain.NightHours
 import ru.atlas404.androidblock.domain.NightInterval
 
 /** Группа с лимитами по дням недели (индекс 0 — понедельник … 6 — воскресенье). */
@@ -182,13 +183,14 @@ class TimeStore(private val db: AppDatabase, private val log: EventLog) {
     fun observePiggyHistory(limit: Int = 30) = dao.observePiggyHistory(limit)
 
     // ---- запретные часы (R17)
-    fun observeNight(): Flow<List<NightInterval>> = dao.observeNight().map { l -> l.map { NightInterval(it.weekday, it.startMin, it.endMin) } }
-    suspend fun night(): List<NightInterval> = dao.night().map { NightInterval(it.weekday, it.startMin, it.endMin) }
+    // FB4-5: перекрывающиеся интервалы дня читаются слитыми (у заказчицы в базе 0.2.2 — 21:00–08:00 и 21:00–13:00)
+    fun observeNight(): Flow<List<NightInterval>> = dao.observeNight().map { l -> NightHours.normalize(l.map { NightInterval(it.weekday, it.startMin, it.endMin) }) }
+    suspend fun night(): List<NightInterval> = NightHours.normalize(dao.night().map { NightInterval(it.weekday, it.startMin, it.endMin) })
 
     suspend fun saveNight(list: List<NightInterval>) {
         db.withTransaction {
             dao.clearNight()
-            dao.insertNight(list.map { NightEntity(weekday = it.weekday, startMin = it.startMin, endMin = it.endMin) })
+            dao.insertNight(NightHours.normalize(list).map { NightEntity(weekday = it.weekday, startMin = it.startMin, endMin = it.endMin) })
         }
         log.add(EventType.NIGHT, "запретные часы изменены: ${list.size} интерв.")
     }
